@@ -88,6 +88,19 @@ export type RenderCompositionOptions = {
   bpmConfidence?: number;
 };
 
+/**
+ * Per-bar smoothing state — bass bars fall slowly (punchy), treble bars fall fast (crisp).
+ * Module-level so the buffer persists across render frames.
+ */
+const _barSmooth: Map<string, number[]> = new Map();
+
+function getBarSmooth(key: string, count: number): number[] {
+  if (!_barSmooth.has(key) || _barSmooth.get(key)!.length !== count) {
+    _barSmooth.set(key, new Array(count).fill(0));
+  }
+  return _barSmooth.get(key)!;
+}
+
 const RETRO_BULB_PALETTE = [
   "#ff3b5c",
   "#ffb01f",
@@ -376,11 +389,9 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
   ctx.fill();
 
   // Center Vinyl Label / Album Artwork / Selected OutLawZ Badge
-  const labelRadius = 130;
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(0, 0, labelRadius, 0, Math.PI * 2);
-  ctx.clip();
+  // artworkFillR = full disc area; labelRadius = fallback badge ring (no artwork)
+  const artworkFillR = vinylRadius - 10; // fill entire disc when artwork is present
+  const labelRadius  = 130;              // used only for no-artwork badge & spindle ring
 
   const activeCenterImg =
     artworkImage && artworkImage.complete && artworkImage.naturalWidth > 0
@@ -390,14 +401,30 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
       : null;
 
   if (activeCenterImg) {
-    ctx.drawImage(activeCenterImg, -labelRadius, -labelRadius, labelRadius * 2, labelRadius * 2);
+    // Artwork fills the whole disc — clip to full vinyl circle, draw image, add vignette
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, artworkFillR, 0, Math.PI * 2);
+    ctx.clip();
 
-    const artVignette = ctx.createRadialGradient(0, 0, labelRadius * 0.6, 0, 0, labelRadius);
+    ctx.drawImage(activeCenterImg, -artworkFillR, -artworkFillR, artworkFillR * 2, artworkFillR * 2);
+
+    // Grooves still visible at the edge — dark vignette ring
+    const artVignette = ctx.createRadialGradient(0, 0, artworkFillR * 0.62, 0, 0, artworkFillR);
     artVignette.addColorStop(0, "transparent");
-    artVignette.addColorStop(1, "rgba(0, 0, 0, 0.55)");
+    artVignette.addColorStop(0.72, "rgba(0,0,0,0.18)");
+    artVignette.addColorStop(1, "rgba(0,0,0,0.72)");
     ctx.fillStyle = artVignette;
-    ctx.fillRect(-labelRadius, -labelRadius, labelRadius * 2, labelRadius * 2);
+    ctx.fillRect(-artworkFillR, -artworkFillR, artworkFillR * 2, artworkFillR * 2);
+
+    ctx.restore();
   } else {
+    // No artwork — draw the classic label badge in the inner zone only
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, labelRadius, 0, Math.PI * 2);
+    ctx.clip();
+
     const labelGrad = ctx.createRadialGradient(0, 0, 10, 0, 0, labelRadius);
     labelGrad.addColorStop(0, palette.dark);
     labelGrad.addColorStop(1, "#020406");
@@ -423,11 +450,11 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
     ctx.font = "bold 11px 'Rajdhani', sans-serif";
     ctx.fillStyle = palette.accent;
     ctx.fillText("33⅓ RPM · STEREO", 0, 32);
+
+    ctx.restore();
   }
 
-  ctx.restore();
-
-  // Vinyl Center Spindle Hole & Metallic Ring
+  // Vinyl Center Spindle Hole & Metallic Ring (always on top of artwork)
   ctx.strokeStyle = palette.primary;
   ctx.lineWidth = 3;
   ctx.beginPath();
@@ -585,7 +612,7 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
     ctx.textBaseline = "top";
   } else if (isLive) {
     if (vizMode === "spectrum") {
-      // Full-range D3 Spectrum locked to bass & kick transients so EVERY bar jumps on the beat
+      // Full-range D3 Spectrum — per-band smoothing so bass thumps hard & treble shimmers fast
       const barCount = 48;
       const indices = d3.range(barCount);
       const xScale = d3
@@ -603,36 +630,67 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
         .clamp(true);
 
       const barW = xScale.bandwidth();
+      const smoothBuf = getBarSmooth("spectrum", barCount);
 
-      // Kick-sync floor glow
-      if (kickPulse > 0.12) {
+      // Kick-sync floor glow — wider & brighter pulse area
+      if (kickPulse > 0.08) {
         ctx.save();
-        const floorGlow = ctx.createLinearGradient(0, innerVizY + innerVizH - 48, 0, innerVizY + innerVizH);
+        const glowH = 60 + kickPulse * 55;
+        const floorGlow = ctx.createLinearGradient(0, innerVizY + innerVizH - glowH, 0, innerVizY + innerVizH);
         floorGlow.addColorStop(0, "transparent");
-        floorGlow.addColorStop(1, palette.glow);
-        ctx.globalAlpha = Math.min(0.85, kickPulse * 0.9);
+        floorGlow.addColorStop(0.6, palette.glow);
+        floorGlow.addColorStop(1, palette.primary);
+        ctx.globalAlpha = Math.min(0.92, kickPulse * 1.1);
         ctx.fillStyle = floorGlow;
-        ctx.fillRect(innerVizX, innerVizY + innerVizH - 48, innerVizW, 48);
+        ctx.fillRect(innerVizX, innerVizY + innerVizH - glowH, innerVizW, glowH);
         ctx.restore();
       }
 
       for (const i of indices) {
         const normPos = i / (barCount - 1);
-        const energy = sampleBandEnergy(freqBins, normPos, bassLevel, midLevel, kickPulse, beatPhase, tempoScale);
+        const raw = sampleBandEnergy(freqBins, normPos, bassLevel, midLevel, kickPulse, beatPhase, tempoScale);
+
+        // Bass region (low normPos) = slow attack & slow decay → punchy thump that hangs
+        // Treble region = fast attack & fast decay → crisp shimmer
+        const isBass = normPos < 0.22;
+        const isMid  = normPos < 0.55;
+        const attackCoeff = isBass ? 0.78 : isMid ? 0.65 : 0.55;  // how fast bars rise
+        const decayCoeff  = isBass ? 0.88 : isMid ? 0.72 : 0.58;  // how fast bars fall
+
+        const prev = smoothBuf[i];
+        smoothBuf[i] = raw > prev
+          ? prev + (raw - prev) * attackCoeff
+          : prev * decayCoeff;
+
+        // Extra kick boost on bass bars only
+        const kickBoost = isBass ? kickPulse * 0.28 * tempoScale : 0;
+        const energy = Math.min(1, smoothBuf[i] + kickBoost);
+
         const barH = Math.max(8, yScale(energy));
         const bx = xScale(i) ?? innerVizX;
         const by = innerVizY + innerVizH - barH;
 
+        // Gradient: bass bars warmer/brighter at bottom to sell the thump
         const barGrad = ctx.createLinearGradient(0, innerVizY + innerVizH, 0, by);
-        barGrad.addColorStop(0, palette.primary);
-        barGrad.addColorStop(0.55, palette.secondary);
-        barGrad.addColorStop(1, colorScale(energy));
+        if (isBass) {
+          barGrad.addColorStop(0, palette.accent);
+          barGrad.addColorStop(0.4, palette.primary);
+          barGrad.addColorStop(1, colorScale(energy));
+        } else {
+          barGrad.addColorStop(0, palette.primary);
+          barGrad.addColorStop(0.55, palette.secondary);
+          barGrad.addColorStop(1, colorScale(energy));
+        }
 
         ctx.fillStyle = barGrad;
         ctx.fillRect(bx, by, barW, barH);
 
-        ctx.fillStyle = kickPulse > 0.5 ? palette.accent : "#ffffff";
-        ctx.fillRect(bx, Math.max(innerVizY, by - 4 - kickPulse * 3), barW, 2.5);
+        // Top cap — accent colour on kick, brighter on bass
+        const capColor = kickPulse > 0.4 ? palette.accent : isBass ? palette.accent : "#ffffff";
+        ctx.globalAlpha = isBass ? 0.95 : 0.75;
+        ctx.fillStyle = capColor;
+        ctx.fillRect(bx, Math.max(innerVizY, by - 4 - kickPulse * 4), barW, 3);
+        ctx.globalAlpha = 1;
       }
     } else if (vizMode === "oscilloscope") {
       const samples = Array.from(timeDomainBins);

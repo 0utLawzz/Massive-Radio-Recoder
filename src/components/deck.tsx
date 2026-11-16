@@ -673,7 +673,10 @@ export function Deck() {
             const mark = { t: Math.max(0, Date.now() - startedRef.current), title };
             list.push(mark);
             setTrackLog([...list]);
-            appendLog(`TRACK_DETECTED: ${title}`);
+            const splitNote = autoSplitTracksRef.current && last
+              ? ` ◀ AUTO-SAVING: "${last.title}"`
+              : "";
+            appendLog(`TRACK_DETECTED: ${title}${splitNote}`);
           }
         }
       } catch {
