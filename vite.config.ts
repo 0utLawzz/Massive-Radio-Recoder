@@ -149,11 +149,13 @@ export default defineConfig(({ command, isPreview }) => ({
   server: {
     host: "0.0.0.0",
     port: 3000,
+    allowedHosts: true,
   },
   preview: {
     host: "127.0.0.1",
     port: 8081,
     strictPort: true,
+    allowedHosts: true,
   },
   resolve: { tsconfigPaths: true },
   plugins: [

@@ -15,7 +15,10 @@ export type VisualizerMode =
   | "reactor"
   | "retro-leds"
   | "horizon-bars"
-  | "disco-tunnel";
+  | "disco-tunnel"
+  | "neon-mandala"
+  | "vinyl-orbit"
+  | "particle-fft";
 
 export type CompositionTheme = {
   primary: string;
@@ -118,31 +121,27 @@ const RETRO_BULB_PALETTE = [
 function sampleBandEnergy(
   freqBins: Uint8Array,
   normPos: number,
-  bassLevel: number,
-  midLevel: number,
+  _bassLevel: number,
+  _midLevel: number,
   kickPulse = 0,
   beatPhase = 0,
   tempoScale = 1,
 ): number {
-  const maxActiveBin = Math.min(freqBins.length - 1, 150); // ~0 Hz to ~14 kHz active musical range
-  const curved = Math.pow(Math.max(0, Math.min(1, normPos)), 1.55);
+  const maxActiveBin = Math.min(freqBins.length - 1, 160); // ~0 Hz to ~15 kHz active musical range
+  const curved = Math.pow(Math.max(0, Math.min(1, normPos)), 1.6);
   const centerIdx = Math.floor(curved * maxActiveBin);
   const prev = freqBins[Math.max(0, centerIdx - 1)] || 0;
   const cur = freqBins[centerIdx] || 0;
   const next = freqBins[Math.min(maxActiveBin, centerIdx + 1)] || 0;
   const rawAvg = (prev * 0.25 + cur * 0.5 + next * 0.25) / 255;
 
-  // Rhythmic harmonic wave synced to BPM beatPhase across the bar array
+  // Perceptual power curve gives clear contrast between groove valleys and kick peaks
+  const shaped = Math.pow(rawAvg, 1.35);
+  const trebleLift = 0.78 + curved * 0.45;
   const beatHarmonic = Math.max(0, Math.cos((beatPhase - normPos * 0.35) * Math.PI * 2));
-  const trebleGain = 1 + curved * 0.65;
-  const bassDrive = bassLevel * 0.42 + kickPulse * 0.54 * tempoScale;
-  const bandSync = rawAvg * (trebleGain + bassDrive * 0.7);
-  const kickLift =
-    kickPulse * (0.28 - 0.1 * normPos) +
-    beatHarmonic * (kickPulse * 0.14 + bassLevel * 0.08) +
-    bassLevel * 0.1 +
-    midLevel * 0.05;
-  return Math.min(1, bandSync + kickLift);
+  const kickMod = 0.76 + kickPulse * 0.34 * tempoScale + beatHarmonic * kickPulse * 0.12;
+  const transientHint = kickPulse * (normPos < 0.25 ? 0.1 : 0.03) * tempoScale;
+  return Math.max(0, Math.min(1, shaped * trebleLift * kickMod + transientHint));
 }
 
 export function renderVideoComposition(opts: RenderCompositionOptions) {
@@ -631,16 +630,17 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
 
       const barW = xScale.bandwidth();
       const smoothBuf = getBarSmooth("spectrum", barCount);
+      const peakBuf = getBarSmooth("spectrum-peaks", barCount);
 
       // Kick-sync floor glow — wider & brighter pulse area
       if (kickPulse > 0.08) {
         ctx.save();
-        const glowH = 60 + kickPulse * 55;
+        const glowH = 54 + kickPulse * 50;
         const floorGlow = ctx.createLinearGradient(0, innerVizY + innerVizH - glowH, 0, innerVizY + innerVizH);
         floorGlow.addColorStop(0, "transparent");
         floorGlow.addColorStop(0.6, palette.glow);
         floorGlow.addColorStop(1, palette.primary);
-        ctx.globalAlpha = Math.min(0.92, kickPulse * 1.1);
+        ctx.globalAlpha = Math.min(0.85, kickPulse * 0.95);
         ctx.fillStyle = floorGlow;
         ctx.fillRect(innerVizX, innerVizY + innerVizH - glowH, innerVizW, glowH);
         ctx.restore();
@@ -650,31 +650,31 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
         const normPos = i / (barCount - 1);
         const raw = sampleBandEnergy(freqBins, normPos, bassLevel, midLevel, kickPulse, beatPhase, tempoScale);
 
-        // Bass region (low normPos) = slow attack & slow decay → punchy thump that hangs
-        // Treble region = fast attack & fast decay → crisp shimmer
+        // Bass region = snappy punch & controlled hang; Treble region = crisp fast fall
         const isBass = normPos < 0.22;
-        const isMid  = normPos < 0.55;
-        const attackCoeff = isBass ? 0.78 : isMid ? 0.65 : 0.55;  // how fast bars rise
-        const decayCoeff  = isBass ? 0.88 : isMid ? 0.72 : 0.58;  // how fast bars fall
+        const isMid = normPos < 0.55;
+        const attackCoeff = isBass ? 0.82 : isMid ? 0.72 : 0.65;
+        const decayCoeff = isBass ? 0.82 : isMid ? 0.68 : 0.52;
 
         const prev = smoothBuf[i];
-        smoothBuf[i] = raw > prev
-          ? prev + (raw - prev) * attackCoeff
-          : prev * decayCoeff;
+        smoothBuf[i] = raw > prev ? prev + (raw - prev) * attackCoeff : prev * decayCoeff;
 
-        // Extra kick boost on bass bars only
-        const kickBoost = isBass ? kickPulse * 0.28 * tempoScale : 0;
+        // Subtle kick boost on bass bars without pinning to ceiling
+        const kickBoost = isBass ? kickPulse * 0.12 * tempoScale : 0;
         const energy = Math.min(1, smoothBuf[i] + kickBoost);
 
-        const barH = Math.max(8, yScale(energy));
+        // Falling peak-hold indicator with gravity
+        peakBuf[i] = energy >= peakBuf[i] ? energy : Math.max(energy, peakBuf[i] - 0.011);
+
+        const barH = Math.max(6, yScale(energy));
         const bx = xScale(i) ?? innerVizX;
         const by = innerVizY + innerVizH - barH;
+        const peakY = Math.max(innerVizY, innerVizY + innerVizH - Math.max(6, yScale(peakBuf[i])) - 4);
 
-        // Gradient: bass bars warmer/brighter at bottom to sell the thump
         const barGrad = ctx.createLinearGradient(0, innerVizY + innerVizH, 0, by);
         if (isBass) {
           barGrad.addColorStop(0, palette.accent);
-          barGrad.addColorStop(0.4, palette.primary);
+          barGrad.addColorStop(0.45, palette.primary);
           barGrad.addColorStop(1, colorScale(energy));
         } else {
           barGrad.addColorStop(0, palette.primary);
@@ -685,11 +685,11 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
         ctx.fillStyle = barGrad;
         ctx.fillRect(bx, by, barW, barH);
 
-        // Top cap — accent colour on kick, brighter on bass
-        const capColor = kickPulse > 0.4 ? palette.accent : isBass ? palette.accent : "#ffffff";
-        ctx.globalAlpha = isBass ? 0.95 : 0.75;
+        // Floating peak-hold cap
+        const capColor = kickPulse > 0.45 ? palette.accent : isBass ? palette.accent : "#ffffff";
+        ctx.globalAlpha = isBass ? 0.95 : 0.82;
         ctx.fillStyle = capColor;
-        ctx.fillRect(bx, Math.max(innerVizY, by - 4 - kickPulse * 4), barW, 3);
+        ctx.fillRect(bx, peakY, barW, 3);
         ctx.globalAlpha = 1;
       }
     } else if (vizMode === "oscilloscope") {
@@ -965,6 +965,290 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
           ctx.shadowBlur = 0;
         }
       }
+    } else if (vizMode === "neon-mandala") {
+      // Mirrored glowing neon flower petals + rainbow lightning filaments + turbine core
+      const rcx = innerVizX + innerVizW / 2;
+      const rcy = innerVizY + innerVizH / 2;
+      const maxR = Math.min(innerVizW, innerVizH) * 0.48;
+      const petals = 8;
+      const smoothMandala = getBarSmooth("mandala", 16);
+
+      for (let i = 0; i < 16; i++) {
+        const raw = sampleBandEnergy(freqBins, i / 15, bassLevel, midLevel, kickPulse, beatPhase, tempoScale);
+        smoothMandala[i] = raw > smoothMandala[i]
+          ? smoothMandala[i] + (raw - smoothMandala[i]) * 0.72
+          : smoothMandala[i] * 0.76;
+      }
+
+      ctx.save();
+      ctx.translate(rcx, rcy);
+      const slowSpin = nowMs * 0.00045 * tempoScale;
+
+      // Outer glowing symmetric petals
+      for (let p = 0; p < petals; p++) {
+        const baseAngle = slowSpin + (p / petals) * Math.PI * 2;
+        const bEnergy = smoothMandala[p % 8];
+        const mEnergy = smoothMandala[8 + (p % 8)];
+        const innerR = maxR * (0.44 + kickPulse * 0.08);
+        const outerR = maxR * (0.72 + bEnergy * 0.28 + kickPulse * 0.14);
+        const spread = 0.26 + mEnergy * 0.1;
+
+        for (const half of [-1, 1]) {
+          const neonColor = half < 0 ? "#ff4b6e" : "#38bdf8";
+          ctx.save();
+          ctx.strokeStyle = neonColor;
+          ctx.shadowColor = neonColor;
+          ctx.shadowBlur = 16 + kickPulse * 14;
+          ctx.lineWidth = 3 + bEnergy * 2.5;
+          ctx.beginPath();
+          const a0 = baseAngle;
+          const a1 = baseAngle + half * spread * 0.55;
+          const a2 = baseAngle + half * spread;
+          ctx.moveTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
+          ctx.quadraticCurveTo(
+            Math.cos(a2) * (innerR + (outerR - innerR) * 0.55),
+            Math.sin(a2) * (innerR + (outerR - innerR) * 0.55),
+            Math.cos(a1) * outerR,
+            Math.sin(a1) * outerR,
+          );
+          ctx.lineTo(Math.cos(a0) * (outerR * 0.94), Math.sin(a0) * (outerR * 0.94));
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Inner neon squiggle lightning filaments
+      const filamentColors = ["#ff4b6e", "#ffb01f", "#ffe600", "#39ff14", "#38bdf8", "#d946ef"];
+      for (let f = 0; f < filamentColors.length; f++) {
+        const fAngle = -slowSpin * 1.4 + (f / filamentColors.length) * Math.PI * 2;
+        const fColor = filamentColors[f];
+        ctx.save();
+        ctx.rotate(fAngle);
+        ctx.strokeStyle = fColor;
+        ctx.shadowColor = fColor;
+        ctx.shadowBlur = 12 + kickPulse * 10;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        const segs = 10;
+        for (let s = 0; s <= segs; s++) {
+          const frac = s / segs;
+          const r = maxR * (0.22 + frac * 0.24);
+          const td = ((timeDomainBins[(f * 20 + s * 3) % timeDomainBins.length] || 128) - 128) / 128;
+          const wobble = td * (12 + bassLevel * 18);
+          const px = r;
+          const py = wobble;
+          if (s === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Glowing reactor center core
+      const coreR = maxR * (0.17 + kickPulse * 0.05);
+      const coreGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, coreR * 1.6);
+      coreGrad.addColorStop(0, "#ffffff");
+      coreGrad.addColorStop(0.45, palette.accent);
+      coreGrad.addColorStop(1, "transparent");
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, coreR * 1.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, coreR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const blades = 12;
+      for (let b = 0; b < blades; b++) {
+        const ba = slowSpin * 3 + (b / blades) * Math.PI * 2;
+        ctx.strokeStyle = b % 2 === 0 ? "#ffe600" : "#39ff14";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ba) * (coreR * 0.45), Math.sin(ba) * (coreR * 0.45));
+        ctx.lineTo(Math.cos(ba) * (coreR * 0.92), Math.sin(ba) * (coreR * 0.92));
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (vizMode === "vinyl-orbit") {
+      // Concentric vinyl telemetry rings + glowing radial spoke needles + segmented outer arcs
+      const rcx = innerVizX + innerVizW / 2;
+      const rcy = innerVizY + innerVizH / 2;
+      const maxR = Math.min(innerVizW, innerVizH) * 0.48;
+      const spokeCount = 56;
+      const smoothOrbit = getBarSmooth("orbit", spokeCount);
+
+      ctx.save();
+      ctx.translate(rcx, rcy);
+
+      // Outer segmented arc rings (Orange/Amber, Ice Cyan, Crimson-Coral)
+      const arcConfigs = [
+        { start: -Math.PI * 0.92, end: -Math.PI * 0.12, color: "#f97316" },
+        { start: -Math.PI * 0.05, end: Math.PI * 0.65, color: "#93c5fd" },
+        { start: Math.PI * 0.72, end: Math.PI * 1.04, color: "#ff4b6e" },
+      ];
+      const arcSpin = beatPhase * 0.08 + nowMs * 0.0002;
+      arcConfigs.forEach((seg) => {
+        ctx.save();
+        ctx.strokeStyle = seg.color;
+        ctx.shadowColor = seg.color;
+        ctx.shadowBlur = 10 + kickPulse * 10;
+        ctx.lineWidth = 8 + kickPulse * 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, maxR * 0.94, seg.start + arcSpin, seg.end + arcSpin);
+        ctx.stroke();
+        ctx.restore();
+      });
+
+      // Dark vinyl platter + concentric frequency rings
+      ctx.fillStyle = "rgba(18, 20, 26, 0.95)";
+      ctx.beginPath();
+      ctx.arc(0, 0, maxR * 0.84, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+      ctx.lineWidth = 1;
+      for (const ringFrac of [0.36, 0.48, 0.6, 0.72, 0.84]) {
+        ctx.beginPath();
+        ctx.arc(0, 0, maxR * ringFrac, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Radial frequency spoke needles + glowing tip nodes
+      const innerSpokeR = maxR * 0.28;
+      const outerSpokeMax = maxR * 0.82;
+      for (let i = 0; i < spokeCount; i++) {
+        const norm = (i % (spokeCount / 2)) / (spokeCount / 2);
+        const raw = sampleBandEnergy(freqBins, norm, bassLevel, midLevel, kickPulse, beatPhase, tempoScale);
+        smoothOrbit[i] = raw > smoothOrbit[i]
+          ? smoothOrbit[i] + (raw - smoothOrbit[i]) * 0.75
+          : smoothOrbit[i] * 0.74;
+
+        const angle = (i / spokeCount) * Math.PI * 2 - Math.PI / 2 + nowMs * 0.00018;
+        const spokeR = innerSpokeR + (outerSpokeMax - innerSpokeR) * (0.14 + smoothOrbit[i] * 0.86);
+        const spokeColor =
+          smoothOrbit[i] > 0.68 ? "#ffe600" : smoothOrbit[i] > 0.38 ? "#38bdf8" : "rgba(148, 163, 184, 0.45)";
+
+        ctx.strokeStyle = spokeColor;
+        ctx.lineWidth = smoothOrbit[i] > 0.45 ? 2 : 1.2;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(angle) * innerSpokeR, Math.sin(angle) * innerSpokeR);
+        ctx.lineTo(Math.cos(angle) * spokeR, Math.sin(angle) * spokeR);
+        ctx.stroke();
+
+        ctx.fillStyle = smoothOrbit[i] > 0.55 ? "#ffffff" : spokeColor;
+        ctx.beginPath();
+        ctx.arc(Math.cos(angle) * spokeR, Math.sin(angle) * spokeR, smoothOrbit[i] > 0.55 ? 2.8 : 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Center coral-red vinyl label + spindle hole
+      ctx.fillStyle = "#e11d48";
+      ctx.shadowColor = "#e11d48";
+      ctx.shadowBlur = 14 + kickPulse * 14;
+      ctx.beginPath();
+      ctx.arc(0, 0, maxR * (0.23 + kickPulse * 0.025), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(0, 0, maxR * 0.055, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (vizMode === "particle-fft") {
+      // Symmetrical Cyan/Magenta FFT Spectrum + Laser Waveform + Swirling Stardust Particles
+      const cx = innerVizX + innerVizW / 2;
+      const fftBaseY = innerVizY + innerVizH * 0.54;
+      const waveCenterY = innerVizY + innerVizH * 0.8;
+
+      // Ambient particle vortex reacting to bass & kicks
+      const particleCount = 110;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(innerVizX, innerVizY, innerVizW, innerVizH);
+      ctx.clip();
+
+      for (let p = 0; p < particleCount; p++) {
+        const seedA = ((p * 137.5) % 360) * (Math.PI / 180);
+        const orbitFrac = ((p * 37) % 100) / 100;
+        const speed = (0.25 + orbitFrac * 0.65) * tempoScale;
+        const angle = seedA + nowMs * 0.00055 * speed;
+        const radialSpread =
+          (0.24 + orbitFrac * 0.72) * (Math.min(innerVizW, innerVizH) * 0.62) * (0.85 + bassLevel * 0.25 + kickPulse * 0.22);
+        const px = cx + Math.cos(angle) * radialSpread * 1.45;
+        const py = fftBaseY + Math.sin(angle) * radialSpread * 0.65;
+        const pColor = p % 3 === 0 ? "#00f0ff" : p % 3 === 1 ? "#e838f5" : "#60a5fa";
+        const size = 1.4 + (p % 3) * 0.6 + kickPulse * 1.1;
+
+        ctx.fillStyle = pColor;
+        ctx.globalAlpha = 0.25 + orbitFrac * 0.45 + kickPulse * 0.2;
+        ctx.beginPath();
+        ctx.arc(px, py, size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Symmetric cyan-to-magenta FFT spectrum bars
+      const barCount = 44;
+      const smoothFft = getBarSmooth("particle-fft", barCount);
+      const xScale = d3
+        .scaleBand<number>()
+        .domain(d3.range(barCount))
+        .range([innerVizX + 12, innerVizX + innerVizW - 12])
+        .paddingInner(0.26);
+      const bw = xScale.bandwidth();
+      const maxBarH = innerVizH * 0.46;
+
+      for (let i = 0; i < barCount; i++) {
+        const distFromCenter = Math.abs(i - (barCount - 1) / 2) / ((barCount - 1) / 2);
+        const raw = sampleBandEnergy(freqBins, distFromCenter, bassLevel, midLevel, kickPulse, beatPhase, tempoScale);
+        smoothFft[i] = raw > smoothFft[i] ? smoothFft[i] + (raw - smoothFft[i]) * 0.75 : smoothFft[i] * 0.68;
+
+        const envelope = 1 - distFromCenter * 0.45;
+        const barH = Math.max(4, smoothFft[i] * maxBarH * envelope);
+        const bx = xScale(i) ?? innerVizX;
+        const by = fftBaseY - barH;
+        const isCenterCyan = distFromCenter < 0.24 || (distFromCenter > 0.48 && distFromCenter < 0.74);
+        const barColor = isCenterCyan ? "#00f0ff" : "#e838f5";
+
+        ctx.save();
+        ctx.fillStyle = barColor;
+        ctx.shadowColor = barColor;
+        ctx.shadowBlur = 10 + kickPulse * 10;
+        ctx.fillRect(bx, by, bw, barH);
+        ctx.restore();
+      }
+
+      // Glowing white-cyan oscilloscope ribbon underneath
+      const samples = Array.from(timeDomainBins);
+      const waveX = d3
+        .scaleLinear()
+        .domain([0, Math.max(1, samples.length - 1)])
+        .range([innerVizX + 12, innerVizX + innerVizW - 12]);
+      const waveY = d3
+        .scaleLinear()
+        .domain([0, 255])
+        .range([waveCenterY + innerVizH * 0.16, waveCenterY - innerVizH * 0.16]);
+
+      const waveLine = d3
+        .line<number>()
+        .x((_d, idx) => waveX(idx))
+        .y((d) => waveY(d))
+        .curve(d3.curveMonotoneX)
+        .context(ctx);
+
+      ctx.save();
+      ctx.strokeStyle = "#e0f7ff";
+      ctx.shadowColor = "#00f0ff";
+      ctx.shadowBlur = 14 + kickPulse * 12;
+      ctx.lineWidth = 2.6 + kickPulse * 1.4;
+      ctx.beginPath();
+      waveLine(samples);
+      ctx.stroke();
+      ctx.restore();
     }
   } else {
     // Idle gentle cyber wave rendered with D3 line

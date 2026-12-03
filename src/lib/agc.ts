@@ -186,10 +186,12 @@ export function attachAudioGraph(
   compressor.attack.value = 0.002;
   compressor.release.value = 0.15;
 
-  // Post-AGC visualizer analyser (256 frequency bins for rich multi-band movement)
+  // Post-AGC visualizer analyser (256 frequency bins with -76..-12 dBFS range so AGC-normalized audio retains real dynamic headroom)
   const analyser = ctx.createAnalyser();
   analyser.fftSize = 512;
-  analyser.smoothingTimeConstant = 0.54;
+  analyser.minDecibels = -76;
+  analyser.maxDecibels = -12;
+  analyser.smoothingTimeConstant = 0.62;
 
   // Dedicated monitor gain so user volume / mute never alters the recording pipeline
   const monitorGain = ctx.createGain();

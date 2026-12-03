@@ -36,6 +36,9 @@ import {
   FolderOpen,
   Scissors,
   Sparkles,
+  CheckSquare,
+  Square,
+  Save,
 } from "lucide-react";
 import {
   canPickDirectory,
@@ -52,6 +55,7 @@ import { downloadBlob, formatBytes, formatDuration, recordingName, songFilename 
 import { deleteTake, getTakeBlob, listTakes, saveTake, type TakeMeta, type TrackMark } from "@/lib/library";
 import { fetchNowPlaying, STATIONS, type Station } from "@/lib/stations";
 import { fetchAlbumArtwork, getYouTubeSearchUrl, parseTrackMeta } from "@/lib/artwork";
+import { embedMp3Metadata, renderArtworkThumbnailDataUrl } from "@/lib/id3";
 import {
   renderVideoComposition,
   type BattlestationTheme,
@@ -130,6 +134,41 @@ const LOGO_PRESETS: LogoPreset[] = [
     label: "Teal Bronze Filigree",
     src: "/assets/aistudio/file_00000000f7bc82308734d5114d69488c_b9d2cc0b.png",
   },
+  {
+    id: "shield-piston",
+    label: "Silver Shield Piston",
+    src: "/assets/aistudio/0001_1_high-level-description-a-bold-circular-e_OTvUyQpSVqOi4C4HTq62Fg_TmL1AoPuS1KoaW7fsbMAqQ_cover.jpeg_48e4d0c0_48127840.jpg",
+  },
+  {
+    id: "fire-ring",
+    label: "Melodic Fire Ring",
+    src: "/assets/aistudio/ChatGPT_Image_Sep_9__2026__20260914081445.jpg_4b88c549_e459f8c3.jpg",
+  },
+  {
+    id: "plum-copper",
+    label: "Plum & Copper Crest",
+    src: "/assets/aistudio/file_00000000a95881f7a8cd33bc3a5af50e_2a562d15.png",
+  },
+  {
+    id: "navy-teal",
+    label: "Geometric Teal Crest",
+    src: "/assets/aistudio/file_00000000dbe4823084c49e1185fb9936_130421b5.png",
+  },
+  {
+    id: "swirl-blue",
+    label: "Swirling Blue Emblem",
+    src: "/assets/aistudio/OutLawZ_Swirling_Blue_Emblem-5_b010ce60.png",
+  },
+  {
+    id: "gold-peak",
+    label: "Brushed Gold Crest",
+    src: "/assets/aistudio/file_00000000acec81f6b2fbcaaf6168df95_92f2e057.png",
+  },
+  {
+    id: "crimson-script",
+    label: "Crimson Gold Script",
+    src: "/assets/aistudio/file_000000004b4c81f68e1e55d310b712f0_a61b7b40.png",
+  },
 ];
 
 function getThemeDefaultLogo(theme: BattlestationTheme): string {
@@ -207,6 +246,9 @@ type PendingTake = {
   id: string;
   stationId: string;
   stationName: string;
+  trackTitle?: string;
+  artist?: string;
+  artworkUrl?: string | null;
   startedAt: number;
   endedAt: number;
   bytes: number;
@@ -377,8 +419,11 @@ export function Deck() {
     "DUAL-MODE CAPTURE ENGINE: AUDIO + VIDEO ACTIVE",
   ]);
 
-  // Saved tapes state
+  // Saved tapes state + Vault batch actions
   const [takes, setTakes] = useState<TakeMeta[]>([]);
+  const [selectedTakeIds, setSelectedTakeIds] = useState<string[]>([]);
+  const [batchDeleteConfirm, setBatchDeleteConfirm] = useState(false);
+  const [batchBusy, setBatchBusy] = useState(false);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [playingVideoTake, setPlayingVideoTake] = useState<{ id: string; url: string; title: string } | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -409,6 +454,9 @@ export function Deck() {
   const recordingRef = useRef(false);
   const armingRef = useRef(false);
   const agcEnabledRef = useRef(true);
+  const saveDirectRef = useRef(false);
+  const trackArtworkMapRef = useRef<Record<string, string>>({});
+  const meterSmoothRef = useRef({ bass: 0.08, mid: 0.08, treble: 0.08 });
   const libraryUrl = useRef<string | null>(null);
   const playingUrlTake = useRef<string | null>(null);
   const vinylAngleRef = useRef(0);
@@ -517,6 +565,10 @@ export function Deck() {
   }, [autoSaveTarget]);
 
   useEffect(() => {
+    saveDirectRef.current = saveDirect;
+  }, [saveDirect]);
+
+  useEffect(() => {
     isMutedRef.current = isMuted;
   }, [isMuted]);
 
@@ -572,7 +624,43 @@ export function Deck() {
     };
   }, []);
 
-  // Save a separated song segment to Local Vault and/or Attached Drive
+  const prepareMp3WithMetadata = async (
+    rawBlob: Blob,
+    trackLabel: string | undefined,
+    stationLabel: string,
+    recordedAtMs: number,
+    imageUrlOverride?: string | null,
+  ): Promise<{ blob: Blob; parsed: ReturnType<typeof parseTrackMeta>; artUrl: string | null }> => {
+    const parsed = parseTrackMeta(trackLabel || stationLabel);
+    let artUrl =
+      imageUrlOverride ||
+      (trackLabel ? trackArtworkMapRef.current[trackLabel] : null) ||
+      customArtworkUrl ||
+      autoArtworkUrl ||
+      null;
+
+    if (!artUrl && parsed.searchQuery && parsed.searchQuery !== "OutLawZ Cyber Beats") {
+      try {
+        artUrl = await fetchAlbumArtwork(parsed.searchQuery);
+      } catch {
+        artUrl = null;
+      }
+    }
+
+    const taggedBlob = await embedMp3Metadata(rawBlob, {
+      title: parsed.title,
+      artist: parsed.artist,
+      album: stationLabel,
+      year: String(new Date(recordedAtMs).getFullYear()),
+      comment: `Recorded live on ${stationLabel} via Massive Radio Recorder`,
+      imageUrl: artUrl,
+      fallbackImageEl: badgeImgRef.current,
+    });
+
+    return { blob: taggedBlob, parsed, artUrl };
+  };
+
+  // Save a separated song segment to Local Vault and/or Attached Drive / Direct Disk Sink
   const saveSeparatedSong = async (
     songTitle: string,
     blob: Blob,
@@ -585,23 +673,45 @@ export function Deck() {
     const ext = mediaType === "video" ? (blob.type.includes("mp4") ? "mp4" : "webm") : "mp3";
     const filename = songFilename(songTitle, new Date(segStartedAt), ext);
     const target = autoSaveTargetRef.current;
+    const directDiskActive = saveDirectRef.current;
+
+    const parsed = parseTrackMeta(songTitle);
+    let artUrl: string | null = trackArtworkMapRef.current[songTitle] || customArtworkUrl || autoArtworkUrl || null;
+    if (!artUrl && parsed.searchQuery && parsed.searchQuery !== "OutLawZ Cyber Beats") {
+      try {
+        artUrl = await fetchAlbumArtwork(parsed.searchQuery);
+        if (artUrl) trackArtworkMapRef.current[songTitle] = artUrl;
+      } catch {
+        artUrl = null;
+      }
+    }
+
+    let finalBlob = blob;
+    if (mediaType === "audio") {
+      const enriched = await prepareMp3WithMetadata(blob, songTitle, current.name, segStartedAt, artUrl);
+      finalBlob = enriched.blob;
+      artUrl = enriched.artUrl;
+    }
 
     const savedLocations: string[] = [];
 
     if (target === "vault" || target === "both") {
       try {
+        const artworkDataUrl = await renderArtworkThumbnailDataUrl(artUrl, badgeImgRef.current, 160);
         const meta: TakeMeta = {
           id: crypto.randomUUID(),
           stationId: current.id,
           stationName: current.name,
-          trackTitle: songTitle,
+          trackTitle: parsed.title || songTitle,
+          artist: parsed.artist,
+          artworkDataUrl,
           startedAt: segStartedAt,
           endedAt: segEndedAt,
-          bytes: blob.size,
+          bytes: finalBlob.size,
           tracks: [{ t: 0, title: songTitle }],
           mediaType,
         };
-        await saveTake(meta, blob);
+        await saveTake(meta, finalBlob);
         setTakes(await listTakes());
         savedLocations.push("LOCAL VAULT");
       } catch {
@@ -609,24 +719,24 @@ export function Deck() {
       }
     }
 
-    if (target === "drive" || target === "both") {
+    if (directDiskActive || target === "drive" || target === "both") {
       if (driveDirHandleRef.current) {
         try {
-          await writeBlobToDirectory(driveDirHandleRef.current, filename, blob);
-          savedLocations.push(`DRIVE (${driveDirHandleRef.current.name})`);
+          await writeBlobToDirectory(driveDirHandleRef.current, filename, finalBlob);
+          savedLocations.push(`DISK SINK (${driveDirHandleRef.current.name})`);
         } catch {
-          downloadBlob(blob, filename);
+          downloadBlob(finalBlob, filename);
           savedLocations.push("DOWNLOADS FALLBACK");
         }
       } else {
-        downloadBlob(blob, filename);
+        downloadBlob(finalBlob, filename);
         savedLocations.push("DOWNLOADS");
       }
     }
 
     setAutoSavedCount((prev) => prev + 1);
     setLastAutoSavedSong(songTitle);
-    appendLog(`SONG_SAVED [${savedLocations.join(" + ")}]: ${filename} (${formatBytes(blob.size)})`);
+    appendLog(`SONG_SAVED [${savedLocations.join(" + ")}]: ${filename} (${formatBytes(finalBlob.size)})`);
   };
 
   const saveSeparatedSongRef = useRef(saveSeparatedSong);
@@ -723,9 +833,12 @@ export function Deck() {
     };
   }, [nowPlaying]);
 
-  // Load image object for canvas rendering with priority: Custom > Auto > None
+  // Load image object for canvas rendering with priority: Custom > Auto > None & cache per-track artwork
   useEffect(() => {
     const activeUrl = customArtworkUrl || autoArtworkUrl;
+    if (nowPlaying && activeUrl) {
+      trackArtworkMapRef.current[nowPlaying] = activeUrl;
+    }
     if (!activeUrl) {
       artworkImgRef.current = null;
       return;
@@ -740,7 +853,7 @@ export function Deck() {
     img.onerror = () => {
       artworkImgRef.current = null;
     };
-  }, [customArtworkUrl, autoArtworkUrl]);
+  }, [nowPlaying, customArtworkUrl, autoArtworkUrl]);
 
   // Handle custom artwork file upload
   const handleArtworkUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -930,17 +1043,30 @@ export function Deck() {
         const b0 = (freqBins[0] || 0) / 255;
         const b1 = (freqBins[1] || 0) / 255;
         const b2 = (freqBins[2] || 0) / 255;
-        const kickInstant = Math.min(1, b0 * 0.4 + b1 * 0.4 + b2 * 0.2);
+        const b3 = (freqBins[3] || 0) / 255;
+        const bassRaw = Math.pow(b0 * 0.25 + b1 * 0.35 + b2 * 0.25 + b3 * 0.15, 1.3);
 
         let mSum = 0;
         let tSum = 0;
-        for (let i = 4; i < 64; i++) {
+        for (let i = 4; i < 72; i++) {
           if (i < 24) mSum += freqBins[i] || 0;
           else tSum += freqBins[i] || 0;
         }
-        curBass = Math.min(1, Math.max(kickInstant, curKickPulse * 0.88));
-        curMid = Math.min(1, mSum / 20 / 255);
-        curTreble = Math.min(1, tSum / 40 / 255);
+        const midRaw = Math.pow(mSum / 20 / 255, 1.25);
+        const trebleRaw = Math.pow(tSum / 48 / 255, 1.18);
+
+        const bassTarget = Math.min(1, bassRaw * (0.76 + curKickPulse * 0.34) + curKickPulse * 0.1);
+        const midTarget = Math.min(1, midRaw * (0.85 + curKickPulse * 0.16));
+        const trebleTarget = Math.min(1, trebleRaw * 1.15);
+
+        const sm = meterSmoothRef.current;
+        sm.bass = bassTarget > sm.bass ? sm.bass + (bassTarget - sm.bass) * 0.65 : sm.bass * 0.84;
+        sm.mid = midTarget > sm.mid ? sm.mid + (midTarget - sm.mid) * 0.58 : sm.mid * 0.8;
+        sm.treble = trebleTarget > sm.treble ? sm.treble + (trebleTarget - sm.treble) * 0.55 : sm.treble * 0.75;
+
+        curBass = sm.bass;
+        curMid = sm.mid;
+        curTreble = sm.treble;
 
         const peak = Math.max(...freqBins);
         if (peak > 0) {
@@ -1117,12 +1243,28 @@ export function Deck() {
     if (saveDirect) {
       setArming(true);
       try {
-        file = await pickSaveFile(recordingName(current.name));
-        appendLog(`DIRECT_SINK_ARMED: ${recordingName(current.name)}`);
+        if (autoSplitTracksRef.current) {
+          if (!driveDirHandleRef.current && canPickDirectory()) {
+            const dir = await pickDriveDirectory();
+            driveDirHandleRef.current = dir;
+            setDriveFolderName(dir.name);
+            appendLog(`DIRECT_SINK_FOLDER_ARMED: ${dir.name} (FILE-BY-FILE)`);
+          } else if (driveDirHandleRef.current) {
+            appendLog(`DIRECT_SINK_FOLDER_READY: ${driveDirHandleRef.current.name} (FILE-BY-FILE)`);
+          } else {
+            appendLog("DIRECT_SINK_AUTO_SPLIT: PER-SONG BROWSER DOWNLOADS ARMED");
+          }
+        } else {
+          const suggested = nowPlayingRef.current
+            ? songFilename(nowPlayingRef.current, new Date(), "mp3")
+            : recordingName(current.name);
+          file = await pickSaveFile(suggested);
+          appendLog(`DIRECT_SINK_ARMED: ${suggested}`);
+        }
       } catch (err) {
         setArming(false);
         if (err instanceof DOMException && err.name === "AbortError") return;
-        setError(err instanceof Error ? err.message : "Couldn't open target file.");
+        setError(err instanceof Error ? err.message : "Couldn't open target file or folder.");
         return;
       }
       setArming(false);
@@ -1183,19 +1325,30 @@ export function Deck() {
       );
     }
 
+    const primaryTitle = tracksRef.current[0]?.title || nowPlayingRef.current || undefined;
+    const primaryMeta = parseTrackMeta(primaryTitle || current.name);
+    const primaryArtUrl =
+      (primaryTitle ? trackArtworkMapRef.current[primaryTitle] : null) || customArtworkUrl || autoArtworkUrl || null;
+    const diskSplitDone = Boolean(file) || (saveDirectRef.current && autoSplitTracksRef.current);
+
     const finished: PendingTake = {
       id: crypto.randomUUID(),
       stationId: current.id,
       stationName: current.name,
+      trackTitle: primaryTitle ? primaryMeta.title || primaryTitle : undefined,
+      artist: primaryTitle ? primaryMeta.artist : undefined,
+      artworkUrl: primaryArtUrl,
       startedAt: result.startedAt,
       endedAt: result.endedAt,
       bytes: result.bytes,
       tracks: [...tracksRef.current],
       reason: result.reason === "error" ? "stopped" : result.reason,
-      blob: file ? null : new Blob(result.chunks.map((chunk) => chunk.buffer as ArrayBuffer), { type: "audio/mpeg" }),
-      fileSaved: Boolean(file),
+      blob: diskSplitDone
+        ? null
+        : new Blob(result.chunks.map((chunk) => chunk.buffer as ArrayBuffer), { type: "audio/mpeg" }),
+      fileSaved: diskSplitDone,
       kept: false,
-      downloaded: Boolean(file),
+      downloaded: diskSplitDone,
       mediaType: "audio",
     };
     setPending(finished);
@@ -1218,6 +1371,22 @@ export function Deck() {
 
     const current = stationRef.current;
     const chosenLimit = LIMITS.find((item) => item.id === limitId) ?? LIMITS[0];
+
+    if (saveDirect && autoSplitTracksRef.current && !driveDirHandleRef.current && canPickDirectory()) {
+      setArming(true);
+      try {
+        const dir = await pickDriveDirectory();
+        driveDirHandleRef.current = dir;
+        setDriveFolderName(dir.name);
+        appendLog(`DIRECT_SINK_VIDEO_FOLDER_ARMED: ${dir.name}`);
+      } catch (err) {
+        setArming(false);
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setError(err instanceof Error ? err.message : "Couldn't open target folder.");
+        return;
+      }
+      setArming(false);
+    }
 
     try {
       await startMonitor(current);
@@ -1382,19 +1551,28 @@ export function Deck() {
         return;
       }
 
+      const primaryTitle = tracksRef.current[0]?.title || nowPlayingRef.current || undefined;
+      const primaryMeta = parseTrackMeta(primaryTitle || current.name);
+      const primaryArtUrl =
+        (primaryTitle ? trackArtworkMapRef.current[primaryTitle] : null) || customArtworkUrl || autoArtworkUrl || null;
+      const videoAutoSaved = Boolean(saveDirectRef.current && autoSplitTracksRef.current);
+
       const finished: PendingTake = {
         id: crypto.randomUUID(),
         stationId: current.id,
         stationName: current.name,
+        trackTitle: primaryTitle ? primaryMeta.title || primaryTitle : undefined,
+        artist: primaryTitle ? primaryMeta.artist : undefined,
+        artworkUrl: primaryArtUrl,
         startedAt: sessionStart,
         endedAt: ended,
         bytes: lastBlob.size,
         tracks: [...tracksRef.current],
         reason: "stopped",
         blob: lastBlob,
-        fileSaved: false,
+        fileSaved: videoAutoSaved,
         kept: false,
-        downloaded: false,
+        downloaded: videoAutoSaved,
         mediaType: "video",
       };
       setPending(finished);
@@ -1421,33 +1599,65 @@ export function Deck() {
     setError(null);
     if (soundFx) playCyberSfx("click");
     try {
+      const trackLabel = pending.trackTitle || pending.tracks[0]?.title;
+      let blobToSave = pending.blob;
+      let artUrl = pending.artworkUrl || (trackLabel ? trackArtworkMapRef.current[trackLabel] : null) || customArtworkUrl || autoArtworkUrl || null;
+      let parsed = parseTrackMeta(trackLabel || pending.stationName);
+
+      if (pending.mediaType === "audio") {
+        const enriched = await prepareMp3WithMetadata(pending.blob, trackLabel, pending.stationName, pending.startedAt, artUrl);
+        blobToSave = enriched.blob;
+        parsed = enriched.parsed;
+        artUrl = enriched.artUrl;
+      }
+
+      const artworkDataUrl = await renderArtworkThumbnailDataUrl(artUrl, badgeImgRef.current, 160);
       const meta: TakeMeta = {
         id: pending.id,
         stationId: pending.stationId,
         stationName: pending.stationName,
+        trackTitle: trackLabel ? parsed.title || trackLabel : undefined,
+        artist: trackLabel ? pending.artist || parsed.artist : undefined,
+        artworkDataUrl,
         startedAt: pending.startedAt,
         endedAt: pending.endedAt,
-        bytes: pending.bytes,
+        bytes: blobToSave.size,
         tracks: pending.tracks,
         mediaType: pending.mediaType,
       };
-      await saveTake(meta, pending.blob);
-      setPending({ ...pending, kept: true });
+      await saveTake(meta, blobToSave);
+      setPending({ ...pending, kept: true, bytes: blobToSave.size });
       setTakes(await listTakes());
-      appendLog(`TAPE_ARCHIVED: ${meta.stationName}`);
+      appendLog(`TAPE_ARCHIVED: ${meta.trackTitle || meta.stationName}`);
     } catch {
       setError("Local storage full for in-browser tapes. Download file directly.");
     }
   }
 
-  function onDownload() {
+  async function onDownload() {
     if (!pending?.blob) return;
     if (soundFx) playCyberSfx("click");
     const isVideo = pending.mediaType === "video";
     const ext = isVideo ? (pending.blob.type.includes("mp4") ? "mp4" : "webm") : "mp3";
-    downloadBlob(pending.blob, recordingName(pending.stationName, new Date(pending.startedAt), ext));
+    const trackLabel = pending.trackTitle || pending.tracks[0]?.title;
+    let outBlob = pending.blob;
+
+    if (!isVideo) {
+      const enriched = await prepareMp3WithMetadata(pending.blob, trackLabel, pending.stationName, pending.startedAt, pending.artworkUrl);
+      outBlob = enriched.blob;
+    }
+
+    const filename = trackLabel
+      ? songFilename(
+          pending.artist && !trackLabel.includes(" - ") ? `${pending.artist} - ${trackLabel}` : trackLabel,
+          new Date(pending.startedAt),
+          ext,
+        )
+      : recordingName(pending.stationName, new Date(pending.startedAt), ext);
+
+    downloadBlob(outBlob, filename);
     setPending({ ...pending, downloaded: true });
-    appendLog(`${isVideo ? "VIDEO" : "MP3"}_EXPORTED: ${pending.stationName}`);
+    appendLog(`${isVideo ? "VIDEO" : "MP3"}_EXPORTED: ${filename}`);
   }
 
   function onCueSheet() {
@@ -1495,8 +1705,8 @@ export function Deck() {
       const url = URL.createObjectURL(blob);
 
       if (meta.mediaType === "video") {
-        setPlayingVideoTake({ id: meta.id, url, title: meta.stationName });
-        appendLog(`PLAYBACK_VIDEO_TAPE: ${meta.stationName}`);
+        setPlayingVideoTake({ id: meta.id, url, title: meta.trackTitle || meta.stationName });
+        appendLog(`PLAYBACK_VIDEO_TAPE: ${meta.trackTitle || meta.stationName}`);
         return;
       }
 
@@ -1508,7 +1718,7 @@ export function Deck() {
       audio.volume = isMuted ? 0 : volumeRef.current;
       await audio.play();
       setPlayingId(meta.id);
-      appendLog(`PLAYBACK_TAPE: ${meta.stationName}`);
+      appendLog(`PLAYBACK_TAPE: ${meta.trackTitle || meta.stationName}`);
     } catch {
       setError("Tape playback error.");
     } finally {
@@ -1516,21 +1726,51 @@ export function Deck() {
     }
   }
 
+  async function exportTakeFile(meta: TakeMeta, preferDrive = false) {
+    const blob = await getTakeBlob(meta.id);
+    if (!blob) return null;
+    const isVideo = meta.mediaType === "video";
+    const ext = isVideo ? (blob.type.includes("mp4") ? "mp4" : "webm") : "mp3";
+    const fullSongLabel = meta.trackTitle
+      ? meta.artist && !meta.trackTitle.includes(" - ")
+        ? `${meta.artist} - ${meta.trackTitle}`
+        : meta.trackTitle
+      : meta.tracks[0]?.title;
+
+    let outBlob = blob;
+    if (!isVideo) {
+      const enriched = await prepareMp3WithMetadata(
+        blob,
+        fullSongLabel || meta.stationName,
+        meta.stationName,
+        meta.startedAt,
+        meta.artworkDataUrl || null,
+      );
+      outBlob = enriched.blob;
+    }
+
+    const filename = fullSongLabel
+      ? songFilename(fullSongLabel, new Date(meta.startedAt), ext)
+      : recordingName(meta.stationName, new Date(meta.startedAt), ext);
+
+    if (preferDrive && driveDirHandleRef.current) {
+      await writeBlobToDirectory(driveDirHandleRef.current, filename, outBlob);
+    } else {
+      downloadBlob(outBlob, filename);
+    }
+    return filename;
+  }
+
   async function onDownloadTake(meta: TakeMeta) {
     if (soundFx) playCyberSfx("click");
     setBusyId(meta.id);
     try {
-      const blob = await getTakeBlob(meta.id);
-      if (!blob) {
+      const filename = await exportTakeFile(meta, false);
+      if (!filename) {
         setError("Tape not found.");
         return;
       }
-      const isVideo = meta.mediaType === "video";
-      const ext = isVideo ? (blob.type.includes("mp4") ? "mp4" : "webm") : "mp3";
-      const filename = meta.trackTitle
-        ? songFilename(meta.trackTitle, new Date(meta.startedAt), ext)
-        : recordingName(meta.stationName, new Date(meta.startedAt), ext);
-      downloadBlob(blob, filename);
+      appendLog(`TAPE_EXPORTED: ${filename}`);
     } finally {
       setBusyId(null);
     }
@@ -1539,10 +1779,76 @@ export function Deck() {
   async function onDeleteTake(id: string) {
     if (soundFx) playCyberSfx("stop");
     if (playingId === id) stopLibraryPlayback();
+    if (playingVideoTake?.id === id) {
+      URL.revokeObjectURL(playingVideoTake.url);
+      setPlayingVideoTake(null);
+    }
     await deleteTake(id);
     setConfirmId(null);
+    setSelectedTakeIds((prev) => prev.filter((item) => item !== id));
     setTakes(await listTakes());
     appendLog("TAPE_PURGED_FROM_VAULT");
+  }
+
+  function toggleSelectTake(id: string) {
+    setBatchDeleteConfirm(false);
+    setSelectedTakeIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  }
+
+  function toggleSelectAllTakes() {
+    setBatchDeleteConfirm(false);
+    if (takes.length === 0) return;
+    if (selectedTakeIds.length === takes.length) {
+      setSelectedTakeIds([]);
+    } else {
+      setSelectedTakeIds(takes.map((t) => t.id));
+    }
+  }
+
+  async function onSaveTakesBatch(targetTakes: TakeMeta[]) {
+    if (targetTakes.length === 0 || batchBusy) return;
+    if (soundFx) playCyberSfx("click");
+    setBatchBusy(true);
+    setError(null);
+    try {
+      let exported = 0;
+      const useDrive = Boolean(driveDirHandleRef.current);
+      for (const take of targetTakes) {
+        const name = await exportTakeFile(take, useDrive);
+        if (name) exported += 1;
+        if (!useDrive) {
+          await new Promise((r) => window.setTimeout(r, 180));
+        }
+      }
+      appendLog(`BATCH_SAVED: ${exported} TRACK(S) ${useDrive ? `-> ${driveDirHandleRef.current?.name}` : "TO DOWNLOADS"}`);
+    } catch {
+      setError("Failed while batch exporting one or more tracks.");
+    } finally {
+      setBatchBusy(false);
+    }
+  }
+
+  async function onBatchDeleteTakes(ids: string[]) {
+    if (ids.length === 0 || batchBusy) return;
+    if (soundFx) playCyberSfx("stop");
+    setBatchBusy(true);
+    try {
+      if (playingId && ids.includes(playingId)) stopLibraryPlayback();
+      if (playingVideoTake && ids.includes(playingVideoTake.id)) {
+        URL.revokeObjectURL(playingVideoTake.url);
+        setPlayingVideoTake(null);
+      }
+      for (const id of ids) {
+        await deleteTake(id);
+      }
+      setSelectedTakeIds((prev) => prev.filter((id) => !ids.includes(id)));
+      setBatchDeleteConfirm(false);
+      setConfirmId(null);
+      setTakes(await listTakes());
+      appendLog(`BATCH_PURGED: ${ids.length} TAPE(S) REMOVED FROM VAULT`);
+    } finally {
+      setBatchBusy(false);
+    }
   }
 
   function onVolume(next: number) {
@@ -2181,7 +2487,14 @@ export function Deck() {
                   canDirect ? "cursor-pointer hover:border-white/20" : "opacity-50 cursor-not-allowed"
                 }`}
               >
-                <span>DIRECT DISK SINK {canDirect ? "" : "(UNSUPPORTED)"}</span>
+                <div>
+                  <span className="block">DIRECT DISK SINK {canDirect ? "" : "(UNSUPPORTED)"}</span>
+                  <span className="block text-[10px] text-muted">
+                    {autoSplitTracks
+                      ? "Auto-Split ON: writes file-by-file on every track change"
+                      : "Streams live audio straight to one disk file"}
+                  </span>
+                </div>
                 <input
                   type="checkbox"
                   checked={saveDirect}
@@ -2903,280 +3216,327 @@ export function Deck() {
               </div>
             )}
 
-            {/* 1920x1080 Responsive 16:9 Full HD D3 Canvas Stage with Cyber Scanlines */}
-            <div className="mt-4 rounded-xl border border-white/10 bg-black/90 p-2 sm:p-3 relative overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2 px-1">
-                <div className="flex items-center gap-2 font-tech text-xs text-muted">
-                  <Activity className={`h-3.5 w-3.5 ${themeClasses.accentText}`} />
-                  <span className="tracking-wider uppercase">16:9 FULL HD D3 STUDIO STAGE</span>
-                  <span className="text-white/30 hidden sm:inline">•</span>
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold" style={{ color: kickPulse > 0.35 ? themeClasses.hex : undefined }}>
-                    <span
-                      className="h-2 w-2 rounded-full transition-transform duration-75"
-                      style={{
-                        backgroundColor: kickPulse > 0.25 ? themeClasses.hex : "rgba(255,255,255,0.25)",
-                        transform: `scale(${1 + kickPulse * 0.55})`,
-                        boxShadow: kickPulse > 0.25 ? `0 0 ${Math.round(6 + kickPulse * 12)}px ${themeClasses.hex}` : "none",
-                      }}
-                    />
-                    <span>
-                      {detectedBpm
-                        ? `${detectedBpm} BPM (${Math.round(bpmConfidence * 100)}%)`
-                        : listening
-                        ? "TRACKING BPM..."
-                        : "BPM KICK SYNC"}
-                    </span>
-                  </span>
-                  {artworkLoading && (
-                    <span className="text-cyan text-[11px] animate-pulse hidden sm:inline">// FETCHING ARTWORK...</span>
-                  )}
-                </div>
-
-                {/* Visualizer Mode Switcher & Toggle Visualizer Button */}
-                <div className="flex flex-wrap items-center gap-1.5 font-tech text-[11px]" suppressHydrationWarning>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVisualizerEnabled((prev) => {
-                        const next = !prev;
-                        appendLog(`D3_VISUALIZER: ${next ? "DYNAMIC MODE" : "STATIC LAYOUT"}`);
-                        return next;
-                      });
-                      if (soundFx) playCyberSfx("click");
-                    }}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded border font-bold transition-colors ${
-                      visualizerEnabled
-                        ? "border-emerald-500/50 bg-emerald-950/30 text-emerald-300"
-                        : "border-amber-500/40 bg-amber-950/20 text-amber-300"
-                    }`}
-                    suppressHydrationWarning
-                  >
-                    {visualizerEnabled ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
-                    <span>Toggle Visualizer</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVizMode("spectrum");
-                      if (!visualizerEnabled) setVisualizerEnabled(true);
-                      if (soundFx) playCyberSfx("click");
-                    }}
-                    className={`px-2 py-0.5 rounded border transition-colors ${
-                      vizMode === "spectrum" && visualizerEnabled
-                        ? themeClasses.badgeBg
-                        : "border-white/10 text-muted hover:text-fg"
-                    }`}
-                    suppressHydrationWarning
-                  >
-                    SPECTRUM
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVizMode("oscilloscope");
-                      if (!visualizerEnabled) setVisualizerEnabled(true);
-                      if (soundFx) playCyberSfx("click");
-                    }}
-                    className={`px-2 py-0.5 rounded border transition-colors ${
-                      vizMode === "oscilloscope" && visualizerEnabled
-                        ? themeClasses.badgeBg
-                        : "border-white/10 text-muted hover:text-fg"
-                    }`}
-                    suppressHydrationWarning
-                  >
-                    LASER WAVE
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVizMode("reactor");
-                      if (!visualizerEnabled) setVisualizerEnabled(true);
-                      if (soundFx) playCyberSfx("click");
-                    }}
-                    className={`px-2 py-0.5 rounded border transition-colors ${
-                      vizMode === "reactor" && visualizerEnabled
-                        ? themeClasses.badgeBg
-                        : "border-white/10 text-muted hover:text-fg"
-                    }`}
-                    suppressHydrationWarning
-                  >
-                    REACTOR RADAR
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVizMode("retro-leds");
-                      if (!visualizerEnabled) setVisualizerEnabled(true);
-                      if (soundFx) playCyberSfx("click");
-                    }}
-                    className={`px-2 py-0.5 rounded border transition-colors ${
-                      vizMode === "retro-leds" && visualizerEnabled
-                        ? themeClasses.badgeBg
-                        : "border-white/10 text-muted hover:text-fg"
-                    }`}
-                    suppressHydrationWarning
-                  >
-                    RETRO LEDS
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVizMode("horizon-bars");
-                      if (!visualizerEnabled) setVisualizerEnabled(true);
-                      if (soundFx) playCyberSfx("click");
-                    }}
-                    className={`px-2 py-0.5 rounded border transition-colors ${
-                      vizMode === "horizon-bars" && visualizerEnabled
-                        ? themeClasses.badgeBg
-                        : "border-white/10 text-muted hover:text-fg"
-                    }`}
-                    suppressHydrationWarning
-                  >
-                    HORIZON BARS
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVizMode("disco-tunnel");
-                      if (!visualizerEnabled) setVisualizerEnabled(true);
-                      if (soundFx) playCyberSfx("click");
-                    }}
-                    className={`px-2 py-0.5 rounded border transition-colors ${
-                      vizMode === "disco-tunnel" && visualizerEnabled
-                        ? themeClasses.badgeBg
-                        : "border-white/10 text-muted hover:text-fg"
-                    }`}
-                    suppressHydrationWarning
-                  >
-                    3D TUNNEL
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMusicLightsEnabled((prev) => !prev);
-                      if (soundFx) playCyberSfx("click");
-                    }}
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border transition-colors ${
-                      musicLightsEnabled
-                        ? "border-amber-400/60 bg-amber-950/30 text-amber-300"
-                        : "border-white/10 text-muted hover:text-fg"
-                    }`}
-                    suppressHydrationWarning
-                  >
-                    <Sparkles className="h-3 w-3" />
-                    <span>LIGHTS {musicLightsEnabled ? "ON" : "OFF"}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Old-Fashioned Reactive Incandescent Music Lights Marquee */}
-              {musicLightsEnabled && (
-                <div
-                  aria-label="Old-Fashioned Music Lights"
-                  className="mb-2 px-3 py-1.5 rounded-lg bg-[#090a0f] border border-white/10 flex items-center justify-between gap-1.5 shadow-inner"
-                >
-                  {[
-                    "#ff3b5c",
-                    "#ffb01f",
-                    "#ffe600",
-                    "#39ff14",
-                    "#00f0ff",
-                    "#3b82f6",
-                    "#d946ef",
-                    "#ff3b5c",
-                    "#ffb01f",
-                    "#39ff14",
-                    "#00f0ff",
-                    "#ffe600",
-                    "#d946ef",
-                    "#3b82f6",
-                    "#ff3b5c",
-                    "#ffb01f",
-                    "#39ff14",
-                    "#00f0ff",
-                  ].map((color, idx) => {
-                    const bandEnergy = idx % 3 === 0 ? bassLevel : idx % 3 === 1 ? midLevel : trebleLevel;
-                    const beatChase = listening && detectedBpm ? (idx + Math.floor(beatPhase * 4)) % 3 === 0 : false;
-                    const kickedEnergy = Math.min(1, bandEnergy * 0.65 + kickPulse * 0.55 + (beatChase ? 0.15 : 0));
-                    const activeBoost = listening || recording ? 0.3 + kickedEnergy * 0.7 : 0.32;
-                    return (
-                      <div key={idx} className="flex flex-col items-center">
+            {/* Side-by-Side Broadcast Stage + Live Stream Telemetry & Running Logs Console */}
+            <div className="mt-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+              {/* 1920x1080 Responsive 16:9 Full HD D3 Canvas Stage with Cyber Scanlines */}
+              <div className="lg:col-span-8 rounded-xl border border-white/10 bg-black/90 p-2 sm:p-3 relative overflow-hidden flex flex-col justify-between">
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2 px-1">
+                    <div className="flex items-center gap-2 font-tech text-xs text-muted">
+                      <Activity className={`h-3.5 w-3.5 ${themeClasses.accentText}`} />
+                      <span className="tracking-wider uppercase">16:9 FULL HD D3 STUDIO STAGE</span>
+                      <span className="text-white/30 hidden sm:inline">•</span>
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold" style={{ color: kickPulse > 0.35 ? themeClasses.hex : undefined }}>
                         <span
-                          className="h-2.5 w-2.5 sm:h-3 sm:w-3 rounded-full border border-white/30 transition-all duration-75"
+                          className="h-2 w-2 rounded-full transition-transform duration-75"
                           style={{
-                            backgroundColor: color,
-                            opacity: activeBoost,
-                            transform: `scale(${0.85 + kickedEnergy * 0.45})`,
-                            boxShadow:
-                              listening || recording
-                                ? `0 0 ${Math.round(8 + kickedEnergy * 20)}px ${color}, inset 0 1px 2px rgba(255,255,255,0.85)`
-                                : `0 0 4px ${color}`,
+                            backgroundColor: kickPulse > 0.25 ? themeClasses.hex : "rgba(255,255,255,0.25)",
+                            transform: `scale(${1 + kickPulse * 0.55})`,
+                            boxShadow: kickPulse > 0.25 ? `0 0 ${Math.round(6 + kickPulse * 12)}px ${themeClasses.hex}` : "none",
                           }}
                         />
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+                        <span>
+                          {detectedBpm
+                            ? `${detectedBpm} BPM (${Math.round(bpmConfidence * 100)}%)`
+                            : listening
+                            ? "TRACKING BPM..."
+                            : "BPM KICK SYNC"}
+                        </span>
+                      </span>
+                      {artworkLoading && (
+                        <span className="text-cyan text-[11px] animate-pulse hidden sm:inline">// FETCHING ARTWORK...</span>
+                      )}
+                    </div>
 
-              {/* Master 1920x1080 Canvas with CSS Scanline Overlay */}
-              <div className="relative rounded-lg overflow-hidden border border-white/10 shadow-2xl">
-                <canvas
-                  ref={canvasRef}
-                  width={1920}
-                  height={1080}
-                  className="w-full aspect-video block bg-[#06080d] object-contain"
-                />
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 opacity-25"
-                  style={{
-                    backgroundImage:
-                      "repeating-linear-gradient(0deg, rgba(0,0,0,0.65) 0px, rgba(0,0,0,0.65) 1px, transparent 1px, transparent 4px)",
-                  }}
-                />
+                    {/* Visualizer Mode Switcher & Toggle Visualizer Button */}
+                    <div className="flex flex-wrap items-center gap-1.5 font-tech text-[11px]" suppressHydrationWarning>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVisualizerEnabled((prev) => {
+                            const next = !prev;
+                            appendLog(`D3_VISUALIZER: ${next ? "DYNAMIC MODE" : "STATIC LAYOUT"}`);
+                            return next;
+                          });
+                          if (soundFx) playCyberSfx("click");
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded border font-bold transition-colors ${
+                          visualizerEnabled
+                            ? "border-emerald-500/50 bg-emerald-950/30 text-emerald-300"
+                            : "border-amber-500/40 bg-amber-950/20 text-amber-300"
+                        }`}
+                        suppressHydrationWarning
+                      >
+                        {visualizerEnabled ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                        <span>Toggle Visualizer</span>
+                      </button>
+
+                      {(
+                        [
+                          { id: "spectrum", label: "SPECTRUM" },
+                          { id: "oscilloscope", label: "LASER WAVE" },
+                          { id: "reactor", label: "REACTOR RADAR" },
+                          { id: "retro-leds", label: "RETRO LEDS" },
+                          { id: "horizon-bars", label: "HORIZON BARS" },
+                          { id: "disco-tunnel", label: "3D TUNNEL" },
+                          { id: "neon-mandala", label: "NEON MANDALA" },
+                          { id: "vinyl-orbit", label: "VINYL ORBIT" },
+                          { id: "particle-fft", label: "PARTICLE FFT" },
+                        ] as const
+                      ).map((mode) => (
+                        <button
+                          key={mode.id}
+                          type="button"
+                          onClick={() => {
+                            setVizMode(mode.id);
+                            if (!visualizerEnabled) setVisualizerEnabled(true);
+                            if (soundFx) playCyberSfx("click");
+                          }}
+                          className={`px-2 py-0.5 rounded border transition-colors ${
+                            vizMode === mode.id && visualizerEnabled
+                              ? themeClasses.badgeBg
+                              : "border-white/10 text-muted hover:text-fg"
+                          }`}
+                          suppressHydrationWarning
+                        >
+                          {mode.label}
+                        </button>
+                      ))}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMusicLightsEnabled((prev) => !prev);
+                          if (soundFx) playCyberSfx("click");
+                        }}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border transition-colors ${
+                          musicLightsEnabled
+                            ? "border-amber-400/60 bg-amber-950/30 text-amber-300"
+                            : "border-white/10 text-muted hover:text-fg"
+                        }`}
+                        suppressHydrationWarning
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        <span>LIGHTS {musicLightsEnabled ? "ON" : "OFF"}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Old-Fashioned Reactive Incandescent Music Lights Marquee */}
+                  {musicLightsEnabled && (
+                    <div
+                      aria-label="Old-Fashioned Music Lights"
+                      className="mb-2 px-3 py-1.5 rounded-lg bg-[#090a0f] border border-white/10 flex items-center justify-between gap-1.5 shadow-inner"
+                    >
+                      {[
+                        "#ff3b5c",
+                        "#ffb01f",
+                        "#ffe600",
+                        "#39ff14",
+                        "#00f0ff",
+                        "#3b82f6",
+                        "#d946ef",
+                        "#ff3b5c",
+                        "#ffb01f",
+                        "#39ff14",
+                        "#00f0ff",
+                        "#ffe600",
+                        "#d946ef",
+                        "#3b82f6",
+                        "#ff3b5c",
+                        "#ffb01f",
+                        "#39ff14",
+                        "#00f0ff",
+                      ].map((color, idx) => {
+                        const bandEnergy = idx % 3 === 0 ? bassLevel : idx % 3 === 1 ? midLevel : trebleLevel;
+                        const beatChase = listening && detectedBpm ? (idx + Math.floor(beatPhase * 4)) % 3 === 0 : false;
+                        const kickedEnergy = Math.min(1, bandEnergy * 0.65 + kickPulse * 0.45 + (beatChase ? 0.14 : 0));
+                        const activeBoost = listening || recording ? 0.3 + kickedEnergy * 0.7 : 0.32;
+                        return (
+                          <div key={idx} className="flex flex-col items-center">
+                            <span
+                              className="h-2.5 w-2.5 sm:h-3 sm:w-3 rounded-full border border-white/30 transition-all duration-75"
+                              style={{
+                                backgroundColor: color,
+                                opacity: activeBoost,
+                                transform: `scale(${0.85 + kickedEnergy * 0.45})`,
+                                boxShadow:
+                                  listening || recording
+                                    ? `0 0 ${Math.round(8 + kickedEnergy * 20)}px ${color}, inset 0 1px 2px rgba(255,255,255,0.85)`
+                                    : `0 0 4px ${color}`,
+                              }}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Master 1920x1080 Canvas with CSS Scanline Overlay */}
+                  <div className="relative rounded-lg overflow-hidden border border-white/10 shadow-2xl">
+                    <canvas
+                      ref={canvasRef}
+                      width={1920}
+                      height={1080}
+                      className="w-full aspect-video block bg-[#06080d] object-contain"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 opacity-25"
+                      style={{
+                        backgroundImage:
+                          "repeating-linear-gradient(0deg, rgba(0,0,0,0.65) 0px, rgba(0,0,0,0.65) 1px, transparent 1px, transparent 4px)",
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Quick Audio Telemetry Meters Bar */}
+                <div className="mt-2.5 pt-2 border-t border-white/10 grid grid-cols-3 gap-3 font-tech text-[11px] text-muted">
+                  <div>
+                    <div className="flex justify-between mb-1">
+                      <span>SUB-BASS</span>
+                      <span className="text-white/80 tabular-nums">{Math.round(bassLevel * 100)}%</span>
+                    </div>
+                    <div className="h-1.5 w-full bg-white/10 rounded overflow-hidden">
+                      <div
+                        className={`h-full ${themeClasses.accentBg} transition-all duration-75`}
+                        style={{ width: `${Math.round(bassLevel * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex justify-between mb-1">
+                      <span>MIDRANGE</span>
+                      <span className="text-white/80 tabular-nums">{Math.round(midLevel * 100)}%</span>
+                    </div>
+                    <div className="h-1.5 w-full bg-white/10 rounded overflow-hidden">
+                      <div
+                        className={`h-full ${themeClasses.accentBg} transition-all duration-75`}
+                        style={{ width: `${Math.round(midLevel * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex justify-between mb-1">
+                      <span>HIGHS / AIR</span>
+                      <span className="text-white/80 tabular-nums">{Math.round(trebleLevel * 100)}%</span>
+                    </div>
+                    <div className="h-1.5 w-full bg-white/10 rounded overflow-hidden">
+                      <div
+                        className={`h-full ${themeClasses.accentBg} transition-all duration-75`}
+                        style={{ width: `${Math.round(trebleLevel * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              {/* Quick Audio Telemetry Meters Bar */}
-              <div className="mt-2.5 pt-2 border-t border-white/10 grid grid-cols-3 gap-3 font-tech text-[11px] text-muted">
-                <div>
-                  <div className="flex justify-between mb-1">
-                    <span>SUB-BASS</span>
-                    <span className="text-white/80">{Math.round(bassLevel * 100)}%</span>
+              {/* Side Broadcast Console: STREAM TELEMETRY & RUNNING LOGS */}
+              <aside
+                aria-label="Stream Telemetry and Running Logs"
+                className={`lg:col-span-4 rounded-xl border p-3.5 backdrop-blur-md ${themeClasses.subPanelBg} font-tech text-xs flex flex-col justify-between gap-3`}
+                suppressHydrationWarning
+              >
+                <div className="flex flex-col gap-3 min-h-0 flex-1">
+                  {/* Console Header */}
+                  <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                    <div className="flex items-center gap-2 text-white">
+                      <TerminalIcon className={`h-4 w-4 ${themeClasses.accentText}`} />
+                      <span className="font-orbitron text-[11px] font-bold tracking-wider uppercase">
+                        STREAM TELEMETRY & LOGS
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-emerald-400 flex items-center gap-1.5 font-bold">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-ping" />
+                      {listening ? "LIVE ON AIR" : "STANDBY"}
+                    </span>
                   </div>
-                  <div className="h-1.5 w-full bg-white/10 rounded overflow-hidden">
-                    <div
-                      className={`h-full ${themeClasses.accentBg} transition-all duration-75`}
-                      style={{ width: `${Math.round(bassLevel * 100)}%` }}
+
+                  {/* Active Track Card with Live Cover Art */}
+                  <div className="flex items-center gap-3 rounded-lg border border-white/10 bg-black/65 p-2.5">
+                    <img
+                      src={customArtworkUrl || autoArtworkUrl || activeLogoUrl}
+                      alt={parsedMeta.title}
+                      className="h-12 w-12 rounded-lg object-cover border border-white/15 shrink-0 bg-black"
                     />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[10px] uppercase tracking-widest text-white/50">NOW BROADCASTING</p>
+                      <p className="font-orbitron text-xs font-bold text-white truncate">
+                        {parsedMeta.title || station.name}
+                      </p>
+                      <p className={`text-[11px] font-semibold truncate ${themeClasses.accentText}`}>
+                        {parsedMeta.artist}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Live Broadcast KPI Grid */}
+                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                    <div className="rounded-lg border border-white/10 bg-black/55 px-2.5 py-2">
+                      <span className="block text-[9px] text-white/45 uppercase">DETECTED BPM</span>
+                      <span className="font-orbitron font-bold text-white">
+                        {detectedBpm ? `${detectedBpm} BPM` : listening ? "SYNCING..." : "—"}
+                      </span>
+                    </div>
+                    <div className="rounded-lg border border-white/10 bg-black/55 px-2.5 py-2">
+                      <span className="block text-[9px] text-white/45 uppercase">SIGNAL PEAK</span>
+                      <span className="font-mono font-bold text-emerald-400">{peakDb}</span>
+                    </div>
+                    <div className="rounded-lg border border-white/10 bg-black/55 px-2.5 py-2">
+                      <span className="block text-[9px] text-white/45 uppercase">AGC TRIM</span>
+                      <span className="font-mono font-bold text-white/90">
+                        {agcEnabled ? `${agcGainDb >= 0 ? "+" : ""}${agcGainDb.toFixed(1)} dB` : "BYPASS"}
+                      </span>
+                    </div>
+                    <div className="rounded-lg border border-white/10 bg-black/55 px-2.5 py-2">
+                      <span className="block text-[9px] text-white/45 uppercase">SAMPLE RATE</span>
+                      <span className="font-mono font-bold text-white/90">{(sampleRate / 1000).toFixed(1)} kHz</span>
+                    </div>
+                  </div>
+
+                  {/* Announced Tracks Feed */}
+                  <div className="bg-black/60 rounded-lg border border-white/10 p-2.5 flex-1 min-h-[110px] flex flex-col">
+                    <div className="flex items-center justify-between mb-1.5">
+                      <p className="text-[10px] text-white/50 uppercase tracking-wider">Announced Tracks in Feed</p>
+                      <span className="text-[10px] text-white/40 font-mono">{trackLog.length}</span>
+                    </div>
+                    {trackLog.length === 0 ? (
+                      <p className="text-white/40 italic text-[11px] my-auto">Waiting for icecast metadata changes...</p>
+                    ) : (
+                      <ul className="space-y-1.5 overflow-y-auto max-h-36 pr-1">
+                        {[...trackLog].reverse().map((tr, idx) => (
+                          <li key={idx} className="flex items-center justify-between text-muted text-[11px] border-b border-white/5 pb-1 last:border-b-0">
+                            <span className="text-white/90 truncate flex-1">{tr.title}</span>
+                            <span className="font-mono text-white/45 text-[10px] ml-2 shrink-0">{formatDuration(tr.t)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  {/* Diagnostic Terminal Log Feed */}
+                  <div className="bg-black/60 rounded-lg border border-white/10 p-2.5 flex-1 min-h-[110px] flex flex-col">
+                    <p className="text-[10px] text-white/50 mb-1.5 uppercase tracking-wider">System Terminal Activity</p>
+                    <div className="space-y-1 text-[10px] text-white/75 font-mono overflow-y-auto max-h-36 pr-1">
+                      {sysLogs.slice(0, 8).map((log, i) => (
+                        <div key={i} className="truncate">
+                          <span className="text-cyan mr-1">&gt;</span>
+                          {log}
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 </div>
-                <div>
-                  <div className="flex justify-between mb-1">
-                    <span>MIDRANGE</span>
-                    <span className="text-white/80">{Math.round(midLevel * 100)}%</span>
-                  </div>
-                  <div className="h-1.5 w-full bg-white/10 rounded overflow-hidden">
-                    <div
-                      className={`h-full ${themeClasses.accentBg} transition-all duration-75`}
-                      style={{ width: `${Math.round(midLevel * 100)}%` }}
-                    />
-                  </div>
+
+                <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[10px] text-white/45 font-mono">
+                  <span>LATENCY: ~45ms</span>
+                  <span>BUFFER: STABLE</span>
+                  <span className={autoSplitTracks && saveDirect ? "text-emerald-400" : ""}>
+                    {autoSplitTracks && saveDirect ? "SINK: FILE-BY-FILE" : "SINK: READY"}
+                  </span>
                 </div>
-                <div>
-                  <div className="flex justify-between mb-1">
-                    <span>HIGHS / AIR</span>
-                    <span className="text-white/80">{Math.round(trebleLevel * 100)}%</span>
-                  </div>
-                  <div className="h-1.5 w-full bg-white/10 rounded overflow-hidden">
-                    <div
-                      className={`h-full ${themeClasses.accentBg} transition-all duration-75`}
-                      style={{ width: `${Math.round(trebleLevel * 100)}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
+              </aside>
             </div>
 
             {/* Streamlined Live Monitor Control Bar & Shortcut Legend */}
@@ -3248,58 +3608,6 @@ export function Deck() {
             </div>
           </section>
 
-          {/* Cyber Diagnostics & Stream Logs Console */}
-          <section className={`relative z-10 rounded-xl border p-4 backdrop-blur-md ${themeClasses.subPanelBg} font-tech text-xs`} suppressHydrationWarning>
-            <div className="flex items-center justify-between border-b border-white/10 pb-2 mb-2.5">
-              <div className="flex items-center gap-2 text-muted">
-                <TerminalIcon className={`h-4 w-4 ${themeClasses.accentText}`} />
-                <span className="tracking-widest uppercase">STREAM TELEMETRY & RUNNING LOGS</span>
-              </div>
-              <span className="text-[11px] text-emerald-400 flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-ping" />
-                DIAGNOSTICS NOMINAL
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {/* Recent Announced Tracks */}
-              <div className="md:col-span-2 bg-black/60 rounded border border-white/10 p-2.5">
-                <p className="text-[11px] text-white/50 mb-1.5 uppercase tracking-wider">Announced Tracks in Current Feed</p>
-                {trackLog.length === 0 ? (
-                  <p className="text-white/40 italic text-[11px]">Waiting for icecast metadata changes...</p>
-                ) : (
-                  <ul className="space-y-1">
-                    {trackLog.slice(-4).map((tr, idx) => (
-                      <li key={idx} className="flex items-center justify-between text-muted text-[11px]">
-                        <span className="text-white/90 truncate flex-1">{tr.title}</span>
-                        <span className="font-mono text-white/40 text-[10px] ml-2 shrink-0">{formatDuration(tr.t)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              {/* Diagnostic Console Log Feed */}
-              <div className="bg-black/60 rounded border border-white/10 p-2.5 flex flex-col justify-between">
-                <div>
-                  <p className="text-[11px] text-white/50 mb-1.5 uppercase tracking-wider">System Terminal Activity</p>
-                  <div className="space-y-1 text-[10px] text-white/70 font-mono">
-                    {sysLogs.slice(0, 4).map((log, i) => (
-                      <div key={i} className="truncate">
-                        <span className="text-cyan mr-1">&gt;</span>
-                        {log}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-                <div className="mt-2 pt-1.5 border-t border-white/10 flex justify-between text-[10px] text-white/40 font-mono">
-                  <span>LATENCY: ~45ms</span>
-                  <span>BUFFER: STABLE</span>
-                </div>
-              </div>
-            </div>
-          </section>
-
           {/* Notifications / Errors */}
           {error && (
             <div className="relative z-10 rounded-xl border border-red-500/50 bg-red-950/30 p-4 text-sm text-red-400 font-tech">
@@ -3330,14 +3638,20 @@ export function Deck() {
                     </span>
                   </div>
                   <h3 className="font-orbitron text-lg font-bold text-white mt-1">
-                    {pending.stationName} · {formatDuration(pending.endedAt - pending.startedAt)} ({formatBytes(pending.bytes)})
+                    {pending.trackTitle ? `${pending.trackTitle}` : pending.stationName} ·{" "}
+                    {formatDuration(pending.endedAt - pending.startedAt)} ({formatBytes(pending.bytes)})
                   </h3>
+                  {pending.artist && (
+                    <p className={`text-xs font-tech font-bold uppercase ${themeClasses.accentText}`}>
+                      {pending.artist} // {pending.stationName}
+                    </p>
+                  )}
                   <p className="text-xs font-tech text-muted mt-1">
                     {pending.fileSaved
-                      ? "Take successfully flushed straight into selected disk file."
+                      ? "Take successfully flushed straight to disk (with song details & artwork metadata)."
                       : pending.mediaType === "video"
                       ? "Full HD 1080p visualizer and synchronized audio captured in memory. Save to device or archive in vault."
-                      : "Audio capture ready in memory. Save MP3 to device or archive in browser vault."}
+                      : "Audio capture ready in memory. Save MP3 with ID3 song metadata + cover image or archive in vault."}
                   </p>
                 </div>
 
@@ -3346,14 +3660,14 @@ export function Deck() {
                     <>
                       <button
                         type="button"
-                        onClick={onDownload}
+                        onClick={() => void onDownload()}
                         className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold text-black ${
                           pending.mediaType === "video" ? "bg-red-500 text-white" : themeClasses.accentBg
                         } transition-transform hover:scale-105 shadow-md`}
                         suppressHydrationWarning
                       >
                         {pending.mediaType === "video" ? <VideoIcon className="h-4 w-4" /> : <Download className="h-4 w-4" />}
-                        <span>{pending.mediaType === "video" ? "SAVE VIDEO (.WEBM)" : "SAVE MP3"}</span>
+                        <span>{pending.mediaType === "video" ? "SAVE VIDEO (.WEBM)" : "SAVE MP3 + TAGS"}</span>
                       </button>
                       <button
                         type="button"
@@ -3407,13 +3721,97 @@ export function Deck() {
 
           {/* Cyber Tape Library / Saved Recordings Vault */}
           <section className={`relative z-10 rounded-xl border p-5 backdrop-blur-md ${themeClasses.panelBg}`} suppressHydrationWarning>
-            <div className="flex items-center justify-between border-b border-white/10 pb-3" suppressHydrationWarning>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3" suppressHydrationWarning>
               <div className="flex items-center gap-2" suppressHydrationWarning>
                 <Layers className={`h-4 w-4 ${themeClasses.accentText}`} />
                 <h3 className="font-orbitron text-base sm:text-lg font-bold text-white tracking-wide" suppressHydrationWarning>
                   RECORDING ARCHIVE VAULT {takes.length > 0 && <span className={`${themeClasses.accentText} text-xs ml-2`}>[{takes.length} TAPES]</span>}
                 </h3>
               </div>
+
+              {takes.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 font-tech text-xs">
+                  <button
+                    type="button"
+                    disabled={batchBusy}
+                    onClick={toggleSelectAllTakes}
+                    className="inline-flex items-center gap-1.5 rounded border border-white/20 bg-black/50 px-2.5 py-1.5 text-white/80 hover:text-white hover:border-white/40 disabled:opacity-40"
+                    suppressHydrationWarning
+                  >
+                    {selectedTakeIds.length === takes.length ? (
+                      <CheckSquare className="h-3.5 w-3.5 text-emerald-400" />
+                    ) : (
+                      <Square className="h-3.5 w-3.5" />
+                    )}
+                    <span>{selectedTakeIds.length === takes.length ? "DESELECT ALL" : "SELECT ALL"}</span>
+                  </button>
+
+                  {selectedTakeIds.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={batchBusy}
+                      onClick={() => void onSaveTakesBatch(takes.filter((t) => selectedTakeIds.includes(t.id)))}
+                      className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-1.5 font-bold disabled:opacity-40 ${themeClasses.badgeBg}`}
+                      suppressHydrationWarning
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>SAVE SELECTED ({selectedTakeIds.length})</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={batchBusy}
+                    onClick={() => void onSaveTakesBatch(takes)}
+                    className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 font-bold text-black ${themeClasses.accentBg} hover:opacity-90 disabled:opacity-40`}
+                    suppressHydrationWarning
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    <span>{batchBusy ? "EXPORTING..." : `SAVE ALL TRACKS (${takes.length})`}</span>
+                  </button>
+
+                  {batchDeleteConfirm ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={batchBusy}
+                        onClick={() =>
+                          void onBatchDeleteTakes(
+                            selectedTakeIds.length > 0 ? selectedTakeIds : takes.map((t) => t.id),
+                          )
+                        }
+                        className="rounded px-2.5 py-1.5 text-xs font-bold text-red-300 bg-red-950/60 border border-red-500/60 hover:bg-red-900/60"
+                        suppressHydrationWarning
+                      >
+                        CONFIRM PURGE ({selectedTakeIds.length > 0 ? selectedTakeIds.length : takes.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBatchDeleteConfirm(false)}
+                        className="rounded px-2 py-1.5 text-xs text-muted hover:text-white border border-white/15"
+                        suppressHydrationWarning
+                      >
+                        CANCEL
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={batchBusy}
+                      onClick={() => setBatchDeleteConfirm(true)}
+                      className="inline-flex items-center gap-1.5 rounded border border-red-500/40 bg-red-950/20 px-2.5 py-1.5 text-red-400 hover:bg-red-900/30 disabled:opacity-40"
+                      suppressHydrationWarning
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>
+                        {selectedTakeIds.length > 0
+                          ? `DELETE SELECTED (${selectedTakeIds.length})`
+                          : "BATCH DELETE ALL"}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Active Video Tape Player in Vault */}
@@ -3456,33 +3854,62 @@ export function Deck() {
                 {takes.map((take) => {
                   const isPlaying = playingId === take.id || playingVideoTake?.id === take.id;
                   const isBusy = busyId === take.id;
+                  const isSelected = selectedTakeIds.includes(take.id);
                   const duration = take.endedAt - take.startedAt;
                   const isVideo = take.mediaType === "video";
                   return (
-                    <div key={take.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between py-3.5 gap-2.5">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <p className="font-orbitron text-sm font-bold text-white truncate">
-                            {take.trackTitle || take.stationName}
-                          </p>
-                          {isVideo ? (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-red-500/20 text-red-400 border border-red-500/40">
-                              🎬 VIDEO 1080P
-                            </span>
+                    <div
+                      key={take.id}
+                      className={`flex flex-col sm:flex-row sm:items-center sm:justify-between py-3.5 px-2 rounded-lg gap-2.5 transition-colors ${
+                        isSelected ? "bg-white/5" : ""
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => toggleSelectTake(take.id)}
+                          className="text-muted hover:text-white shrink-0"
+                          aria-label={isSelected ? "Deselect track" : "Select track"}
+                          suppressHydrationWarning
+                        >
+                          {isSelected ? (
+                            <CheckSquare className={`h-4 w-4 ${themeClasses.accentText}`} />
                           ) : (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-white/10 text-white/70 border border-white/20">
-                              🎵 MP3
-                            </span>
+                            <Square className="h-4 w-4" />
                           )}
+                        </button>
+
+                        <img
+                          src={take.artworkDataUrl || activeLogoUrl}
+                          alt={take.trackTitle || take.stationName}
+                          className="h-11 w-11 rounded-lg object-cover border border-white/15 shrink-0 bg-black"
+                        />
+
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <p className="font-orbitron text-sm font-bold text-white truncate">
+                              {take.trackTitle || take.stationName}
+                            </p>
+                            {isVideo ? (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-red-500/20 text-red-400 border border-red-500/40 shrink-0">
+                                🎬 VIDEO 1080P
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-white/10 text-white/70 border border-white/20 shrink-0">
+                                🎵 MP3 + ID3
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-muted mt-0.5 truncate">
+                            {take.artist ? <span className={`${themeClasses.accentText} font-semibold`}>{take.artist} • </span> : null}
+                            {take.trackTitle ? `${take.stationName} • ` : ""}
+                            {new Date(take.startedAt).toLocaleString()} • {formatDuration(duration)} • {formatBytes(take.bytes)}
+                            {take.tracks.length > 0 && ` • ${take.tracks.length} track(s)`}
+                          </p>
                         </div>
-                        <p className="text-xs text-muted mt-0.5">
-                          {take.trackTitle ? `${take.stationName} • ` : ""}
-                          {new Date(take.startedAt).toLocaleString()} • {formatDuration(duration)} • {formatBytes(take.bytes)}
-                          {take.tracks.length > 0 && ` • ${take.tracks.length} track(s)`}
-                        </p>
                       </div>
 
-                      <div className="flex items-center gap-2 text-xs">
+                      <div className="flex items-center gap-2 text-xs pl-7 sm:pl-0">
                         <button
                           type="button"
                           disabled={isBusy}

@@ -8,6 +8,8 @@ export type TakeMeta = {
   stationId: string;
   stationName: string;
   trackTitle?: string;
+  artist?: string;
+  artworkDataUrl?: string;
   startedAt: number;
   endedAt: number;
   bytes: number;

@@ -124,12 +124,14 @@ export class BpmDetector {
 
     // 4. Tempo-scaled beatPulse decay: faster BPM decays snappier, slower BPM sustains longer
     const tempoRatio = activeBpm / 120; // 1.0 @ 120 BPM, 1.4 @ 168 BPM, 0.7 @ 84 BPM
-    const decayBase = Math.pow(0.012, dt * tempoRatio);
-    const onsetImpulse = isBeat ? Math.min(1, 0.72 + bassEnergy * 0.35 + flux * 1.6) : 0;
-    const rhythmicWave = this.smoothedBpm ? Math.pow(Math.max(0, 1 - this.beatPhase * 1.6), 2) * 0.42 * this.confidence : 0;
-    const sustainBass = Math.max(0, bassEnergy - 0.3) * 1.1;
+    const decayBase = Math.pow(0.004, dt * tempoRatio);
+    const onsetImpulse = isBeat ? Math.min(1, 0.68 + flux * 1.8 + bassEnergy * 0.25) : 0;
+    const rhythmicWave = this.smoothedBpm
+      ? Math.pow(Math.max(0, 1 - this.beatPhase * 2.0), 2) * 0.28 * this.confidence
+      : 0;
+    const transientDrive = Math.max(0, flux * 2.2);
 
-    this.beatPulse = Math.min(1, Math.max(onsetImpulse, sustainBass, rhythmicWave, this.beatPulse * decayBase));
+    this.beatPulse = Math.min(1, Math.max(onsetImpulse, transientDrive, rhythmicWave, this.beatPulse * decayBase));
 
     return {
       bpm: this.smoothedBpm !== null ? Math.round(this.smoothedBpm) : null,
