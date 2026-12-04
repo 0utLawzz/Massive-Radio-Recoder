@@ -136,12 +136,21 @@ function sampleBandEnergy(
   const rawAvg = (prev * 0.25 + cur * 0.5 + next * 0.25) / 255;
 
   // Perceptual power curve gives clear contrast between groove valleys and kick peaks
-  const shaped = Math.pow(rawAvg, 1.35);
+  const shaped = Math.pow(rawAvg, 1.32);
   const trebleLift = 0.78 + curved * 0.45;
   const beatHarmonic = Math.max(0, Math.cos((beatPhase - normPos * 0.35) * Math.PI * 2));
-  const kickMod = 0.76 + kickPulse * 0.34 * tempoScale + beatHarmonic * kickPulse * 0.12;
+  const kickMod = 0.76 + kickPulse * 0.34 * tempoScale + beatHarmonic * kickPulse * 0.14;
   const transientHint = kickPulse * (normPos < 0.25 ? 0.1 : 0.03) * tempoScale;
-  return Math.max(0, Math.min(1, shaped * trebleLift * kickMod + transientHint));
+  const linear = shaped * trebleLift * kickMod + transientHint;
+
+  // Soft-knee clip protection so loud/clipping tracks keep visible wave motion
+  if (linear > 0.82) {
+    const excess = linear - 0.82;
+    const compressed = 0.82 + (excess / (1 + excess * 2.8)) * 0.16;
+    const clipWave = 0.04 * Math.sin((beatPhase * 2 - normPos * 1.8) * Math.PI * 2);
+    return Math.max(0.05, Math.min(0.98, compressed + clipWave));
+  }
+  return Math.max(0, linear);
 }
 
 export function renderVideoComposition(opts: RenderCompositionOptions) {
@@ -213,43 +222,57 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
   }
   ctx.stroke();
 
-  // Old-Fashioned Music Lights along top & bottom studio rails (chase speed locked to BPM beatPhase)
+  // Modern Sleek Studio RGB Light Rails along top & bottom edges (chase speed locked to BPM)
   if (musicLightsEnabled) {
-    const bulbCount = 30;
-    const marginX = 90;
-    const stepX = (width - marginX * 2) / (bulbCount - 1);
-    const chasePhase = isLive && bpm ? Math.floor(beatPhase * 4) : Math.floor(nowMs / (150 / tempoScale));
+    const bladeCount = 28;
+    const marginX = 88;
+    const railWidth = width - marginX * 2;
+    const slotW = railWidth / bladeCount;
+    const bladeW = Math.max(20, slotW * 0.72);
+    const bladeH = 8;
+    const chasePhase = isLive && bpm ? Math.floor(beatPhase * 4) : Math.floor(nowMs / (140 / tempoScale));
 
-    for (let i = 0; i < bulbCount; i++) {
-      const bx = marginX + i * stepX;
-      const bandNorm = i / (bulbCount - 1);
-      const bandVal = isLive
-        ? sampleBandEnergy(freqBins, bandNorm, bassLevel, midLevel, kickPulse, beatPhase, tempoScale)
-        : 0.25 + 0.2 * Math.sin(nowMs * 0.004 + i * 0.5);
-      const isChaseOn = (i + chasePhase) % 3 === 0;
-      const intensity = isLive
-        ? Math.min(1, 0.28 + bandVal * 0.72 + kickPulse * 0.35 + (isChaseOn ? 0.14 : 0))
-        : isChaseOn
-        ? 0.55
-        : 0.2;
-      const bulbColor = RETRO_BULB_PALETTE[i % RETRO_BULB_PALETTE.length];
+    for (const railY of [20, height - 28]) {
+      ctx.save();
+      ctx.fillStyle = "rgba(10, 14, 22, 0.88)";
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(marginX - 10, railY - 4, railWidth + 20, bladeH + 8, 9);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
 
-      for (const by of [24, height - 24]) {
+      for (let i = 0; i < bladeCount; i++) {
+        const bx = marginX + i * slotW + (slotW - bladeW) / 2;
+        const bandNorm = i / (bladeCount - 1);
+        const bandVal = isLive
+          ? sampleBandEnergy(freqBins, bandNorm, bassLevel, midLevel, kickPulse, beatPhase, tempoScale)
+          : 0.28 + 0.22 * Math.sin(nowMs * 0.004 + i * 0.42);
+        const isChaseOn = (i + chasePhase) % 4 === 0;
+        const intensity = isLive
+          ? Math.min(1, 0.26 + bandVal * 0.68 + kickPulse * 0.32 + (isChaseOn ? 0.14 : 0))
+          : isChaseOn
+          ? 0.65
+          : 0.22;
+        const hue = ((i / bladeCount) * 280 + nowMs * 0.025) % 360;
+        const bladeColor = `hsl(${hue}, 95%, 62%)`;
+
         ctx.save();
         ctx.globalAlpha = intensity;
-        ctx.shadowColor = bulbColor;
-        ctx.shadowBlur = isLive ? 14 + bassLevel * 18 + kickPulse * 24 * tempoScale : 8;
-        ctx.fillStyle = bulbColor;
+        ctx.shadowColor = bladeColor;
+        ctx.shadowBlur = isLive ? 12 + bassLevel * 16 + kickPulse * 20 * tempoScale : 8;
+        ctx.fillStyle = bladeColor;
         ctx.beginPath();
-        ctx.arc(bx, by, 7 + (isLive ? kickPulse * 2.5 : 0), 0, Math.PI * 2);
+        ctx.roundRect(bx, railY, bladeW, bladeH, 4);
         ctx.fill();
 
-        // Warm incandescent filament core
+        // Frosted diffuser specular core
         ctx.shadowBlur = 0;
-        ctx.fillStyle = "#ffffff";
-        ctx.globalAlpha = intensity * 0.85;
+        ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
+        ctx.globalAlpha = intensity * 0.6;
         ctx.beginPath();
-        ctx.arc(bx, by, 2.5, 0, Math.PI * 2);
+        ctx.roundRect(bx + 3, railY + 1.5, Math.max(4, bladeW - 6), 2, 1);
         ctx.fill();
         ctx.restore();
       }
@@ -290,11 +313,14 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
   ctx.lineTo(width - margin, height - margin - bracketSize);
   ctx.stroke();
 
-  // 2. Rotating Vinyl Record Presentation + Radial Music Ring (Left side: cx = 460, cy = 540)
+  // 2. Beat-Synced Rotating Vinyl Disc (counter-rotating) + Clockwise Revolving Bidirectional Bars
   const vinylCx = 460;
   const vinylCy = height / 2;
-  const vinylRadius = 300;
-  const kickScale = isLive ? 1 + kickPulse * 0.032 + bassLevel * 0.012 : 1;
+  const vinylRadius = 286;
+  const beatGroove = isLive ? Math.pow(Math.max(0, Math.sin(beatPhase * Math.PI * 2)), 2) : 0;
+  const kickScale = isLive
+    ? 1 + kickPulse * 0.044 + beatGroove * 0.014 + bassLevel * 0.012
+    : 1 + 0.006 * Math.sin(nowMs * 0.0022);
 
   ctx.save();
   ctx.translate(vinylCx, vinylCy);
@@ -307,43 +333,79 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
     ctx.globalAlpha = Math.min(0.65, kickPulse * 0.75);
     ctx.lineWidth = 2 + kickPulse * 4;
     ctx.beginPath();
-    ctx.arc(0, 0, vinylRadius + 24 + kickPulse * 68, 0, Math.PI * 2);
+    ctx.arc(0, 0, vinylRadius + 36 + kickPulse * 72, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
 
-  // Radial Outer Spectrum Ring around Vinyl (BPM-synced rotation & expansion)
+  // Revolving Bi-Directional Radial Spectrum Ring around Disc (revolves CLOCKWISE, opposite the disc)
   if (visualizerEnabled) {
     const radialBars = 72;
-    const innerRingR = vinylRadius + 14;
+    const baseRingR = vinylRadius + 30;
+    const barOrbitAngle = nowMs * 0.00052 * tempoScale + (isLive ? beatPhase * 0.14 : 0);
+    const radialSmooth = getBarSmooth("disc-radial", radialBars);
+    const radialPeaks = getBarSmooth("disc-radial-peaks", radialBars);
+
+    // Sleek anchor orbit ring
+    ctx.save();
+    ctx.strokeStyle = isLive ? palette.primary : palette.grid;
+    ctx.globalAlpha = isLive ? 0.36 + kickPulse * 0.35 : 0.25;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, baseRingR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
     for (let i = 0; i < radialBars; i++) {
-      const angle = (i / radialBars) * Math.PI * 2 - Math.PI / 2;
+      const angle = barOrbitAngle + (i / radialBars) * Math.PI * 2 - Math.PI / 2;
       const norm = (i % (radialBars / 2)) / (radialBars / 2);
-      const energy = isLive
+      const rawEnergy = isLive
         ? sampleBandEnergy(freqBins, norm, bassLevel, midLevel, kickPulse, beatPhase, tempoScale)
-        : 0.14 + 0.08 * Math.sin(nowMs * 0.003 + i * 0.35);
-      const len = 10 + energy * (76 + kickPulse * 34 * tempoScale);
+        : 0.22 + 0.16 * Math.sin(nowMs * 0.0032 + i * 0.36) + 0.08 * Math.cos(nowMs * 0.0052 - i * 0.22);
 
-      const x1 = Math.cos(angle) * innerRingR;
-      const y1 = Math.sin(angle) * innerRingR;
-      const x2 = Math.cos(angle) * (innerRingR + len);
-      const y2 = Math.sin(angle) * (innerRingR + len);
+      radialSmooth[i] =
+        rawEnergy > radialSmooth[i]
+          ? radialSmooth[i] + (rawEnergy - radialSmooth[i]) * 0.74
+          : radialSmooth[i] * 0.74;
+      const energy = radialSmooth[i];
+      radialPeaks[i] = energy >= radialPeaks[i] ? energy : Math.max(energy, radialPeaks[i] - 0.012);
 
-      const hue = ((i / radialBars) * 300 + nowMs * 0.02 * tempoScale) % 360;
-      ctx.strokeStyle = isLive ? `hsl(${hue}, 95%, 60%)` : palette.grid;
-      ctx.lineWidth = 4;
+      // Both sides: outward primary bar + inward mirrored clip bar
+      const outLen = 7 + energy * (66 + (isLive ? kickPulse * 26 * tempoScale : 6));
+      const inLen = 5 + energy * 18;
+      const peakR = baseRingR + 7 + radialPeaks[i] * (66 + (isLive ? kickPulse * 26 * tempoScale : 6)) + 5;
+
+      const cosA = Math.cos(angle);
+      const sinA = Math.sin(angle);
+      const xIn = cosA * (baseRingR - inLen);
+      const yIn = sinA * (baseRingR - inLen);
+      const xOut = cosA * (baseRingR + outLen);
+      const yOut = sinA * (baseRingR + outLen);
+
+      const hue = ((i / radialBars) * 320 + nowMs * 0.03 * tempoScale) % 360;
+      const barColor = `hsl(${hue}, 95%, ${isLive ? 60 : 52}%)`;
+      ctx.strokeStyle = barColor;
+      ctx.globalAlpha = isLive ? 0.92 : 0.65;
+      ctx.lineWidth = 3.8;
       ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
+      ctx.moveTo(xIn, yIn);
+      ctx.lineTo(xOut, yOut);
       ctx.stroke();
+
+      // Floating outer peak cap
+      ctx.fillStyle = kickPulse > 0.45 && isLive ? "#ffffff" : barColor;
+      ctx.beginPath();
+      ctx.arc(cosA * peakR, sinA * peakR, 1.8, 0, Math.PI * 2);
+      ctx.fill();
     }
+    ctx.globalAlpha = 1;
     ctx.lineCap = "butt";
   }
 
   // Vinyl outer shadow
   ctx.shadowColor = palette.glow;
-  ctx.shadowBlur = isLive ? 35 + bassLevel * 25 + kickPulse * 30 : 20;
+  ctx.shadowBlur = isLive ? 35 + bassLevel * 25 + kickPulse * 34 : 18;
 
   // Outer edge rim
   ctx.beginPath();
@@ -352,13 +414,14 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
   ctx.fill();
   ctx.shadowBlur = 0;
 
-  // Thin outer theme accent rim highlight
-  ctx.strokeStyle = palette.primary;
-  ctx.lineWidth = 2;
+  // Thin outer theme accent rim highlight (pulses on beat)
+  ctx.strokeStyle = isLive && kickPulse > 0.45 ? palette.accent : palette.primary;
+  ctx.lineWidth = isLive ? 2 + kickPulse * 2 : 2;
   ctx.stroke();
 
-  // Rotate vinyl disc for grooves, reflections and label
-  ctx.rotate(vinylAngle);
+  // Rotate vinyl disc (counter-rotating opposite the outer bars + subtle beat nudge)
+  const beatTwist = isLive ? Math.sin(beatPhase * Math.PI * 2) * (0.012 + kickPulse * 0.022) : 0;
+  ctx.rotate(vinylAngle + beatTwist);
 
   // Dark vinyl disc body
   ctx.beginPath();
@@ -366,10 +429,24 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
   ctx.fillStyle = "#11141c";
   ctx.fill();
 
+  // Turntable beat-synced strobe dots around platter edge (makes counter-rotation crystal clear)
+  const strobeCount = 36;
+  const strobeR = vinylRadius - 10;
+  for (let s = 0; s < strobeCount; s++) {
+    const sa = (s / strobeCount) * Math.PI * 2;
+    const isBeatStrobe = isLive && (s + Math.floor(beatPhase * 4)) % 3 === 0;
+    ctx.fillStyle = isBeatStrobe && kickPulse > 0.3 ? palette.accent : palette.primary;
+    ctx.globalAlpha = isLive ? (isBeatStrobe ? 0.95 : 0.35 + kickPulse * 0.35) : 0.35;
+    ctx.beginPath();
+    ctx.arc(Math.cos(sa) * strobeR, Math.sin(sa) * strobeR, isBeatStrobe && kickPulse > 0.35 ? 3.2 : 2.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
   // Microgrooves (concentric subtle rings)
   ctx.lineWidth = 1;
   const grooveStart = 145;
-  const grooveEnd = vinylRadius - 10;
+  const grooveEnd = vinylRadius - 18;
   for (let r = grooveStart; r < grooveEnd; r += 6) {
     ctx.strokeStyle = r % 18 === 0 ? "rgba(255, 255, 255, 0.08)" : "rgba(255, 255, 255, 0.02)";
     ctx.beginPath();
@@ -611,7 +688,7 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
     ctx.textBaseline = "top";
   } else if (isLive) {
     if (vizMode === "spectrum") {
-      // Full-range D3 Spectrum — per-band smoothing so bass thumps hard & treble shimmers fast
+      // Full-range Dual-Sided (Both Sides) D3 Spectrum with Beat-Sync & Clip-Safe Peak Motion
       const barCount = 48;
       const indices = d3.range(barCount);
       const xScale = d3
@@ -620,7 +697,9 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
         .range([innerVizX, innerVizX + innerVizW])
         .paddingInner(0.18);
 
-      const yScale = d3.scaleLinear().domain([0, 1]).range([0, innerVizH * 0.94]);
+      const centerY = innerVizY + innerVizH * 0.58;
+      const maxUpH = centerY - innerVizY - 8;
+      const maxDownH = innerVizY + innerVizH - centerY - 8;
 
       const colorScale = d3
         .scaleLinear<string>()
@@ -632,17 +711,25 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
       const smoothBuf = getBarSmooth("spectrum", barCount);
       const peakBuf = getBarSmooth("spectrum-peaks", barCount);
 
-      // Kick-sync floor glow — wider & brighter pulse area
+      // Center equilibrium rail
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(innerVizX, centerY);
+      ctx.lineTo(innerVizX + innerVizW, centerY);
+      ctx.stroke();
+
+      // Kick-sync center glow
       if (kickPulse > 0.08) {
         ctx.save();
-        const glowH = 54 + kickPulse * 50;
-        const floorGlow = ctx.createLinearGradient(0, innerVizY + innerVizH - glowH, 0, innerVizY + innerVizH);
-        floorGlow.addColorStop(0, "transparent");
-        floorGlow.addColorStop(0.6, palette.glow);
-        floorGlow.addColorStop(1, palette.primary);
-        ctx.globalAlpha = Math.min(0.85, kickPulse * 0.95);
-        ctx.fillStyle = floorGlow;
-        ctx.fillRect(innerVizX, innerVizY + innerVizH - glowH, innerVizW, glowH);
+        const glowH = 38 + kickPulse * 44;
+        const centerGlow = ctx.createLinearGradient(0, centerY - glowH, 0, centerY + glowH * 0.65);
+        centerGlow.addColorStop(0, "transparent");
+        centerGlow.addColorStop(0.55, palette.glow);
+        centerGlow.addColorStop(1, "transparent");
+        ctx.globalAlpha = Math.min(0.8, kickPulse * 0.9);
+        ctx.fillStyle = centerGlow;
+        ctx.fillRect(innerVizX, centerY - glowH, innerVizW, glowH * 1.65);
         ctx.restore();
       }
 
@@ -650,7 +737,6 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
         const normPos = i / (barCount - 1);
         const raw = sampleBandEnergy(freqBins, normPos, bassLevel, midLevel, kickPulse, beatPhase, tempoScale);
 
-        // Bass region = snappy punch & controlled hang; Treble region = crisp fast fall
         const isBass = normPos < 0.22;
         const isMid = normPos < 0.55;
         const attackCoeff = isBass ? 0.82 : isMid ? 0.72 : 0.65;
@@ -659,37 +745,48 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
         const prev = smoothBuf[i];
         smoothBuf[i] = raw > prev ? prev + (raw - prev) * attackCoeff : prev * decayCoeff;
 
-        // Subtle kick boost on bass bars without pinning to ceiling
-        const kickBoost = isBass ? kickPulse * 0.12 * tempoScale : 0;
-        const energy = Math.min(1, smoothBuf[i] + kickBoost);
+        const kickBoost = isBass ? kickPulse * 0.11 * tempoScale : 0;
+        const energy = Math.min(0.98, smoothBuf[i] + kickBoost);
 
-        // Falling peak-hold indicator with gravity
-        peakBuf[i] = energy >= peakBuf[i] ? energy : Math.max(energy, peakBuf[i] - 0.011);
+        // Falling peak-hold indicator with gravity on both sides
+        peakBuf[i] = energy >= peakBuf[i] ? energy : Math.max(energy, peakBuf[i] - 0.012);
 
-        const barH = Math.max(6, yScale(energy));
+        const upH = Math.max(5, energy * maxUpH);
+        const downH = Math.max(4, energy * maxDownH);
         const bx = xScale(i) ?? innerVizX;
-        const by = innerVizY + innerVizH - barH;
-        const peakY = Math.max(innerVizY, innerVizY + innerVizH - Math.max(6, yScale(peakBuf[i])) - 4);
+        const topY = centerY - upH;
+        const botY = centerY + downH;
+        const peakTopY = Math.max(innerVizY, centerY - Math.max(5, peakBuf[i] * maxUpH) - 4);
+        const peakBotY = Math.min(innerVizY + innerVizH - 3, centerY + Math.max(4, peakBuf[i] * maxDownH) + 2);
 
-        const barGrad = ctx.createLinearGradient(0, innerVizY + innerVizH, 0, by);
+        // Upper primary bar
+        const upGrad = ctx.createLinearGradient(0, centerY, 0, topY);
         if (isBass) {
-          barGrad.addColorStop(0, palette.accent);
-          barGrad.addColorStop(0.45, palette.primary);
-          barGrad.addColorStop(1, colorScale(energy));
+          upGrad.addColorStop(0, palette.accent);
+          upGrad.addColorStop(0.45, palette.primary);
+          upGrad.addColorStop(1, colorScale(energy));
         } else {
-          barGrad.addColorStop(0, palette.primary);
-          barGrad.addColorStop(0.55, palette.secondary);
-          barGrad.addColorStop(1, colorScale(energy));
+          upGrad.addColorStop(0, palette.primary);
+          upGrad.addColorStop(0.55, palette.secondary);
+          upGrad.addColorStop(1, colorScale(energy));
         }
+        ctx.fillStyle = upGrad;
+        ctx.fillRect(bx, topY, barW, upH);
 
-        ctx.fillStyle = barGrad;
-        ctx.fillRect(bx, by, barW, barH);
+        // Lower mirrored bar (both sides!)
+        const downGrad = ctx.createLinearGradient(0, centerY, 0, botY);
+        downGrad.addColorStop(0, palette.primary);
+        downGrad.addColorStop(1, colorScale(energy * 0.85));
+        ctx.globalAlpha = 0.72;
+        ctx.fillStyle = downGrad;
+        ctx.fillRect(bx, centerY + 1, barW, downH);
 
-        // Floating peak-hold cap
+        // Floating peak-hold caps on BOTH top and bottom
         const capColor = kickPulse > 0.45 ? palette.accent : isBass ? palette.accent : "#ffffff";
-        ctx.globalAlpha = isBass ? 0.95 : 0.82;
+        ctx.globalAlpha = isBass ? 0.95 : 0.85;
         ctx.fillStyle = capColor;
-        ctx.fillRect(bx, peakY, barW, 3);
+        ctx.fillRect(bx, peakTopY, barW, 3);
+        ctx.fillRect(bx, peakBotY, barW, 2.5);
         ctx.globalAlpha = 1;
       }
     } else if (vizMode === "oscilloscope") {
@@ -1251,23 +1348,44 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
       ctx.restore();
     }
   } else {
-    // Idle gentle cyber wave rendered with D3 line
-    const time = nowMs * 0.002;
-    const idleCount = 60;
-    const xScale = d3.scaleLinear().domain([0, idleCount - 1]).range([innerVizX, innerVizX + innerVizW]);
-    const idleData = d3.range(idleCount).map((i) => innerVizY + innerVizH / 2 + Math.sin(i * 0.28 + time) * 14);
-    const idleLine = d3
-      .line<number>()
-      .x((_d, i) => xScale(i))
-      .y((d) => d)
-      .curve(d3.curveMonotoneX)
-      .context(ctx);
+    // Always show smooth animated dual-sided bar movement even while idle
+    const time = nowMs * 0.0028;
+    const barCount = 48;
+    const xScale = d3
+      .scaleBand<number>()
+      .domain(d3.range(barCount))
+      .range([innerVizX, innerVizX + innerVizW])
+      .paddingInner(0.2);
+    const bw = xScale.bandwidth();
+    const centerY = innerVizY + innerVizH * 0.58;
+    const maxUpH = centerY - innerVizY - 12;
+    const maxDownH = innerVizY + innerVizH - centerY - 12;
 
-    ctx.strokeStyle = palette.grid;
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    idleLine(idleData);
+    ctx.moveTo(innerVizX, centerY);
+    ctx.lineTo(innerVizX + innerVizW, centerY);
     ctx.stroke();
+
+    for (let i = 0; i < barCount; i++) {
+      const wave = 0.24 + 0.16 * Math.sin(time + i * 0.28) + 0.1 * Math.cos(time * 1.4 - i * 0.19);
+      const bx = xScale(i) ?? innerVizX;
+      const upH = Math.max(4, wave * maxUpH);
+      const downH = Math.max(3, wave * maxDownH);
+
+      ctx.fillStyle = palette.primary;
+      ctx.globalAlpha = 0.42;
+      ctx.fillRect(bx, centerY - upH, bw, upH);
+      ctx.globalAlpha = 0.28;
+      ctx.fillRect(bx, centerY + 1, bw, downH);
+
+      ctx.globalAlpha = 0.65;
+      ctx.fillStyle = palette.accent;
+      ctx.fillRect(bx, centerY - upH - 3, bw, 2);
+      ctx.fillRect(bx, centerY + downH + 2, bw, 2);
+    }
+    ctx.globalAlpha = 1;
   }
 
   // Frequency Axis Scale Labels at bottom of Visualizer Box (60Hz .. 16kHz + MHz carrier)

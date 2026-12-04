@@ -1036,9 +1036,9 @@ export function Deck() {
         curBpmConf = bpmState.confidence;
         curBeatPhase = bpmState.beatPhase;
 
-        // Tempo-synced vinyl speed (faster BPM spins slightly brisker)
+        // Tempo- & beat-synced counter-clockwise disc rotation (opposite the clockwise orbiting bars)
         const tempoScale = curBpm ? Math.max(0.65, Math.min(1.6, curBpm / 120)) : 1;
-        vinylAngleRef.current += dt * 1.8 * tempoScale;
+        vinylAngleRef.current -= dt * (0.42 * tempoScale + curKickPulse * 0.48);
 
         const b0 = (freqBins[0] || 0) / 255;
         const b1 = (freqBins[1] || 0) / 255;
@@ -1090,8 +1090,9 @@ export function Deck() {
         }
       } else {
         if (isLive) {
-          vinylAngleRef.current += dt * 1.8;
+          vinylAngleRef.current -= dt * 0.42;
         } else {
+          vinylAngleRef.current -= dt * 0.14;
           bpmDetectorRef.current.reset();
           if (timeNow - lastStateUpdateRef.current > 150) {
             lastStateUpdateRef.current = timeNow;
@@ -2706,7 +2707,7 @@ export function Deck() {
             </div>
           </section>
 
-          {/* 6. Auto-Save Each Song on Track Change & Old-Fashioned Music Lights */}
+          {/* 6. Auto-Save Each Song on Track Change & Modern Studio RGB Light Bar */}
           <section className={`rounded-xl border p-5 backdrop-blur-md ${themeClasses.panelBg} flex flex-col gap-4`}>
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2">
@@ -2810,7 +2811,7 @@ export function Deck() {
                 }`}
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                <span>OLD-FASHIONED LIGHTS: {musicLightsEnabled ? "ON" : "OFF"}</span>
+                <span>STUDIO LIGHT BAR: {musicLightsEnabled ? "ON" : "OFF"}</span>
               </button>
             </div>
           </section>
@@ -3322,49 +3323,37 @@ export function Deck() {
                     </div>
                   </div>
 
-                  {/* Old-Fashioned Reactive Incandescent Music Lights Marquee */}
+                  {/* Modern Studio Anodized RGB Diffuser Light Bar */}
                   {musicLightsEnabled && (
                     <div
-                      aria-label="Old-Fashioned Music Lights"
-                      className="mb-2 px-3 py-1.5 rounded-lg bg-[#090a0f] border border-white/10 flex items-center justify-between gap-1.5 shadow-inner"
+                      aria-label="Modern Studio RGB Light Bar"
+                      className="mb-2.5 px-3 py-2 rounded-xl bg-[#07090f]/95 border border-white/15 backdrop-blur-md flex items-center gap-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_6px_18px_rgba(0,0,0,0.45)]"
                     >
-                      {[
-                        "#ff3b5c",
-                        "#ffb01f",
-                        "#ffe600",
-                        "#39ff14",
-                        "#00f0ff",
-                        "#3b82f6",
-                        "#d946ef",
-                        "#ff3b5c",
-                        "#ffb01f",
-                        "#39ff14",
-                        "#00f0ff",
-                        "#ffe600",
-                        "#d946ef",
-                        "#3b82f6",
-                        "#ff3b5c",
-                        "#ffb01f",
-                        "#39ff14",
-                        "#00f0ff",
-                      ].map((color, idx) => {
-                        const bandEnergy = idx % 3 === 0 ? bassLevel : idx % 3 === 1 ? midLevel : trebleLevel;
-                        const beatChase = listening && detectedBpm ? (idx + Math.floor(beatPhase * 4)) % 3 === 0 : false;
-                        const kickedEnergy = Math.min(1, bandEnergy * 0.65 + kickPulse * 0.45 + (beatChase ? 0.14 : 0));
-                        const activeBoost = listening || recording ? 0.3 + kickedEnergy * 0.7 : 0.32;
+                      {Array.from({ length: 24 }).map((_, idx) => {
+                        const hue = (idx / 24) * 300 + (listening && detectedBpm ? Math.round(beatPhase * 45) : 0);
+                        const bandEnergy = idx < 8 ? bassLevel : idx < 16 ? midLevel : trebleLevel;
+                        const sweepPos = listening && detectedBpm ? (beatPhase * 24) % 24 : (idx * 1.3) % 24;
+                        const sweepDist = Math.abs(idx - sweepPos);
+                        const sweepBoost = Math.max(0, 1 - sweepDist / 4.5) * 0.25;
+                        const kickedEnergy = Math.min(1, bandEnergy * 0.65 + kickPulse * 0.45 + sweepBoost);
+                        const isLiveBar = listening || recording;
+                        const alpha = isLiveBar ? 0.34 + kickedEnergy * 0.66 : 0.28 + 0.14 * Math.sin(idx * 0.6);
+                        const glowSpread = isLiveBar ? Math.round(6 + kickedEnergy * 16) : 4;
+                        const color = `hsl(${Math.round(hue) % 360} 96% ${isLiveBar ? 58 + Math.round(kickedEnergy * 16) : 54}%)`;
                         return (
-                          <div key={idx} className="flex flex-col items-center">
+                          <div
+                            key={idx}
+                            className="flex-1 h-2 sm:h-2.5 rounded-full relative overflow-hidden border border-white/15 transition-all duration-75"
+                            style={{
+                              backgroundColor: color,
+                              opacity: alpha,
+                              transform: `scaleY(${0.86 + kickedEnergy * 0.3})`,
+                              boxShadow: `0 0 ${glowSpread}px ${color}`,
+                            }}
+                          >
                             <span
-                              className="h-2.5 w-2.5 sm:h-3 sm:w-3 rounded-full border border-white/30 transition-all duration-75"
-                              style={{
-                                backgroundColor: color,
-                                opacity: activeBoost,
-                                transform: `scale(${0.85 + kickedEnergy * 0.45})`,
-                                boxShadow:
-                                  listening || recording
-                                    ? `0 0 ${Math.round(8 + kickedEnergy * 20)}px ${color}, inset 0 1px 2px rgba(255,255,255,0.85)`
-                                    : `0 0 4px ${color}`,
-                              }}
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-x-0.5 top-0.5 h-[2px] rounded-full bg-white/55"
                             />
                           </div>
                         );
