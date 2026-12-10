@@ -460,7 +460,7 @@ export function Deck() {
   const libraryUrl = useRef<string | null>(null);
   const playingUrlTake = useRef<string | null>(null);
   const vinylAngleRef = useRef(0);
-  const lastFrameTimeRef = useRef(performance.now());
+  const lastFrameTimeRef = useRef(0);
   const lastStateUpdateRef = useRef(0);
   const bpmDetectorRef = useRef<BpmDetector | null>(null);
 
@@ -3111,7 +3111,7 @@ export function Deck() {
                     <span>DSP ENGINE & METADATA NODE</span>
                   </div>
                   <p className="text-white font-bold">
-                    {sampleRate.toLocaleString()} Hz • AGC {agcEnabled ? agcMode.toUpperCase() : "OFF"}
+                    {new Intl.NumberFormat("en-US").format(sampleRate)} Hz • AGC {agcEnabled ? agcMode.toUpperCase() : "OFF"}
                   </p>
                   <p className="text-muted text-[11px] mt-0.5 truncate" title={statusNode.host}>
                     ICY Node: {statusNode.host}
@@ -3232,7 +3232,7 @@ export function Deck() {
                           className="h-2 w-2 rounded-full transition-transform duration-75"
                           style={{
                             backgroundColor: kickPulse > 0.25 ? themeClasses.hex : "rgba(255,255,255,0.25)",
-                            transform: `scale(${1 + kickPulse * 0.55})`,
+                            transform: `scale(${(1 + kickPulse * 0.55).toFixed(2)})`,
                             boxShadow: kickPulse > 0.25 ? `0 0 ${Math.round(6 + kickPulse * 12)}px ${themeClasses.hex}` : "none",
                           }}
                         />
@@ -3328,26 +3328,31 @@ export function Deck() {
                     <div
                       aria-label="Modern Studio RGB Light Bar"
                       className="mb-2.5 px-3 py-2 rounded-xl bg-[#07090f]/95 border border-white/15 backdrop-blur-md flex items-center gap-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_6px_18px_rgba(0,0,0,0.45)]"
+                      suppressHydrationWarning
                     >
                       {Array.from({ length: 24 }).map((_, idx) => {
-                        const hue = (idx / 24) * 300 + (listening && detectedBpm ? Math.round(beatPhase * 45) : 0);
+                        const hue = Math.round((idx / 24) * 300 + (listening && detectedBpm ? beatPhase * 45 : 0)) % 360;
                         const bandEnergy = idx < 8 ? bassLevel : idx < 16 ? midLevel : trebleLevel;
-                        const sweepPos = listening && detectedBpm ? (beatPhase * 24) % 24 : (idx * 1.3) % 24;
+                        const sweepPos = listening && detectedBpm ? (beatPhase * 24) % 24 : ((idx * 13) % 240) / 10;
                         const sweepDist = Math.abs(idx - sweepPos);
                         const sweepBoost = Math.max(0, 1 - sweepDist / 4.5) * 0.25;
                         const kickedEnergy = Math.min(1, bandEnergy * 0.65 + kickPulse * 0.45 + sweepBoost);
                         const isLiveBar = listening || recording;
-                        const alpha = isLiveBar ? 0.34 + kickedEnergy * 0.66 : 0.28 + 0.14 * Math.sin(idx * 0.6);
+                        const idleWave = 0.28 + 0.14 * Math.sin(idx * 0.6);
+                        const alpha = Number((isLiveBar ? 0.34 + kickedEnergy * 0.66 : idleWave).toFixed(2));
+                        const scaleY = Number((0.86 + kickedEnergy * 0.3).toFixed(2));
                         const glowSpread = isLiveBar ? Math.round(6 + kickedEnergy * 16) : 4;
-                        const color = `hsl(${Math.round(hue) % 360} 96% ${isLiveBar ? 58 + Math.round(kickedEnergy * 16) : 54}%)`;
+                        const lightness = isLiveBar ? 58 + Math.round(kickedEnergy * 16) : 54;
+                        const color = `hsl(${hue}, 96%, ${lightness}%)`;
                         return (
                           <div
                             key={idx}
                             className="flex-1 h-2 sm:h-2.5 rounded-full relative overflow-hidden border border-white/15 transition-all duration-75"
+                            suppressHydrationWarning
                             style={{
                               backgroundColor: color,
                               opacity: alpha,
-                              transform: `scaleY(${0.86 + kickedEnergy * 0.3})`,
+                              transform: `scaleY(${scaleY})`,
                               boxShadow: `0 0 ${glowSpread}px ${color}`,
                             }}
                           >
