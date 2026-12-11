@@ -1,21 +1,23 @@
 @import "tailwindcss";
 
 @theme {
-  --color-bg: #07141c;
-  --color-surface: #102838;
-  --color-fg: #e7f3f6;
-  --color-muted: #8eacb8;
-  --color-cyan: #00f0ff;
-  --color-gold: #ffb01f;
+  --color-bg: #090b0e;
+  --color-surface: #11141a;
+  --color-surface-elevated: #161b24;
+  --color-fg: #e2e8f0;
+  --color-muted: #94a3b8;
+  --color-faint: #334155;
+  --color-cyan: #06b6d4;
+  --color-gold: #ff9900;
   --color-purple: #c026d3;
-  --color-record: #ff2a51;
-  --color-line: #1c3d4e;
-  --font-sans: "Figtree", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Orbitron", "Oswald", "Arial Narrow", sans-serif;
-  --font-orbitron: "Orbitron", sans-serif;
-  --font-rajdhani: "Rajdhani", sans-serif;
-  --font-tech: "Share Tech Mono", monospace;
-  --radius-card: 1rem;
+  --color-record: #ef4444;
+  --color-line: #334155;
+  --font-sans: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: "Syne", sans-serif;
+  --font-orbitron: "Syne", "Orbitron", sans-serif;
+  --font-rajdhani: "JetBrains Mono", monospace;
+  --font-tech: "JetBrains Mono", monospace;
+  --radius-card: 0.25rem;
 }
 
 @layer base {
@@ -26,17 +28,22 @@
 
   html,
   body {
-    background: var(--color-bg);
+    background-color: var(--color-bg);
     color: var(--color-fg);
     font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
   }
 
   body {
     min-height: 100vh;
+    background-image:
+      linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+    background-size: 32px 32px;
   }
 
   ::selection {
-    background: var(--color-cyan);
+    background: var(--color-gold);
     color: #000;
   }
 
@@ -51,25 +58,30 @@
   }
 }
 
-/* Cyber Theme Custom Utilities */
+/* Technical Rack Typography Utilities */
+.font-syne {
+  font-family: "Syne", sans-serif;
+}
+
 .font-orbitron {
-  font-family: "Orbitron", sans-serif;
+  font-family: "Syne", "Orbitron", sans-serif;
 }
 
 .font-rajdhani {
-  font-family: "Rajdhani", sans-serif;
+  font-family: "JetBrains Mono", monospace;
 }
 
 .font-tech {
-  font-family: "Share Tech Mono", monospace;
+  font-family: "JetBrains Mono", monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Cyber Grids and Textures */
 .cyber-grid-bg {
-  background-image: 
-    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
-  background-size: 24px 24px;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 32px 32px;
 }
 
 .cyber-dots-bg {
@@ -104,41 +116,34 @@
   );
 }
 
-/* Cyber Battlestation Textured Background */
-/* Theme-specific Battlestation Backgrounds */
+/* Technical Rack Mount Backgrounds per Theme */
 .cyber-battlestation-gold {
-  background-color: #060709;
-  background-image: 
-    radial-gradient(circle at 50% 0%, rgba(255, 176, 31, 0.12) 0%, transparent 60%),
-    radial-gradient(circle at 100% 40%, rgba(255, 176, 31, 0.06) 0%, transparent 40%),
-    radial-gradient(circle at 0% 40%, rgba(255, 176, 31, 0.06) 0%, transparent 40%),
-    linear-gradient(rgba(255, 176, 31, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 176, 31, 0.03) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+  background-color: #090b0e;
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(255, 153, 0, 0.08) 0%, transparent 55%),
+    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+  background-size: 100% 100%, 32px 32px, 32px 32px;
   background-attachment: fixed;
 }
 
 .cyber-battlestation-cyan {
-  background-color: #04080c;
-  background-image: 
-    radial-gradient(circle at 50% 0%, rgba(0, 240, 255, 0.12) 0%, transparent 60%),
-    radial-gradient(circle at 100% 40%, rgba(0, 240, 255, 0.06) 0%, transparent 40%),
-    radial-gradient(circle at 0% 40%, rgba(0, 240, 255, 0.06) 0%, transparent 40%),
-    linear-gradient(rgba(0, 240, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0, 240, 255, 0.03) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+  background-color: #070a0f;
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(6, 182, 212, 0.09) 0%, transparent 55%),
+    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+  background-size: 100% 100%, 32px 32px, 32px 32px;
   background-attachment: fixed;
 }
 
 .cyber-battlestation-purple {
-  background-color: #08040d;
-  background-image: 
-    radial-gradient(circle at 50% 0%, rgba(192, 38, 211, 0.12) 0%, transparent 60%),
-    radial-gradient(circle at 100% 40%, rgba(192, 38, 211, 0.06) 0%, transparent 40%),
-    radial-gradient(circle at 0% 40%, rgba(192, 38, 211, 0.06) 0%, transparent 40%),
-    linear-gradient(rgba(192, 38, 211, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(192, 38, 211, 0.03) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+  background-color: #0a0810;
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(192, 38, 211, 0.09) 0%, transparent 55%),
+    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+  background-size: 100% 100%, 32px 32px, 32px 32px;
   background-attachment: fixed;
 }
 

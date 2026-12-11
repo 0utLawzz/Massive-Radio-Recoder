@@ -19,7 +19,7 @@ export const Route = createRootRoute({
       { name: "apple-mobile-web-app-title", content: APP_NAME },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
-      { name: "theme-color", content: "#07141c" },
+      { name: "theme-color", content: "#090b0e" },
     ],
     links: [
       { rel: "icon", type: "image/png", sizes: "192x192", href: "/pwa-192.png" },
@@ -29,7 +29,7 @@ export const Route = createRootRoute({
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Orbitron:wght@600;700;800;900&family=Oswald:wght@500;600&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Syne:wght@700;800&family=Orbitron:wght@600;700;800;900&family=Share+Tech+Mono&display=swap",
       },
       { rel: "stylesheet", href: appCss },
       { rel: "manifest", href: "/manifest.webmanifest" },

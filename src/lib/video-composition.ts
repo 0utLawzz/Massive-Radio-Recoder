@@ -30,33 +30,95 @@ export type CompositionTheme = {
   bgRgba: string;
 };
 
+export type LightingPreset = "cyber-rgb" | "rack-amber" | "neon-cyan" | "synth-magenta" | "emerald-pulse";
+
+export type LightingConfig = {
+  enabled: boolean;
+  preset: LightingPreset;
+  intensity: number; // 0.1 .. 1.0
+  cyberGlow: number; // 0.0 .. 1.0
+};
+
+export const DEFAULT_LIGHTING_CONFIG: LightingConfig = {
+  enabled: true,
+  preset: "cyber-rgb",
+  intensity: 0.85,
+  cyberGlow: 0.75,
+};
+
+export const LIGHTING_PRESET_INFO: Record<
+  LightingPreset,
+  { label: string; swatch: string; colors: string[] }
+> = {
+  "cyber-rgb": {
+    label: "Cyber RGB",
+    swatch: "#06b6d4",
+    colors: ["#ef4444", "#ff9900", "#eab308", "#10b981", "#06b6d4", "#3b82f6", "#c026d3"],
+  },
+  "rack-amber": {
+    label: "Rack Amber",
+    swatch: "#ff9900",
+    colors: ["#ff9900", "#ffb732", "#f59e0b", "#fbbf24", "#ea580c"],
+  },
+  "neon-cyan": {
+    label: "Neon Cyan",
+    swatch: "#00f0ff",
+    colors: ["#06b6d4", "#00f0ff", "#38bdf8", "#22d3ee", "#0ea5e9"],
+  },
+  "synth-magenta": {
+    label: "Synth Pink",
+    swatch: "#e838f5",
+    colors: ["#e838f5", "#c026d3", "#f43f5e", "#ec4899", "#8b5cf6"],
+  },
+  "emerald-pulse": {
+    label: "Emerald",
+    swatch: "#10b981",
+    colors: ["#10b981", "#34d399", "#059669", "#22c55e", "#06b6d4"],
+  },
+};
+
+export function resolveLightingBarColor(
+  preset: LightingPreset,
+  index: number,
+  total: number,
+  phaseShift = 0,
+  lightness = 58,
+): string {
+  if (preset === "cyber-rgb") {
+    const hue = Math.round(((index / Math.max(1, total)) * 300 + phaseShift) % 360);
+    return `hsl(${hue}, 96%, ${lightness}%)`;
+  }
+  const palette = LIGHTING_PRESET_INFO[preset].colors;
+  return palette[index % palette.length];
+}
+
 export const THEME_PALETTES: Record<BattlestationTheme, CompositionTheme> = {
   gold: {
-    primary: "#ffb01f",
-    accent: "#ffd447",
-    secondary: "#00f0ff",
-    glow: "rgba(255, 176, 31, 0.45)",
-    grid: "rgba(255, 176, 31, 0.12)",
-    dark: "#0b0c10",
-    bgRgba: "rgba(255, 176, 31, 0.05)",
+    primary: "#ff9900",
+    accent: "#fbbf24",
+    secondary: "#06b6d4",
+    glow: "rgba(255, 153, 0, 0.45)",
+    grid: "rgba(255, 153, 0, 0.1)",
+    dark: "#090b0e",
+    bgRgba: "rgba(255, 153, 0, 0.06)",
   },
   cyan: {
-    primary: "#00f0ff",
-    accent: "#39ff14",
+    primary: "#06b6d4",
+    accent: "#38bdf8",
     secondary: "#c026d3",
-    glow: "rgba(0, 240, 255, 0.45)",
-    grid: "rgba(0, 240, 255, 0.12)",
-    dark: "#050d14",
-    bgRgba: "rgba(0, 240, 255, 0.05)",
+    glow: "rgba(6, 182, 212, 0.45)",
+    grid: "rgba(6, 182, 212, 0.1)",
+    dark: "#070a0f",
+    bgRgba: "rgba(6, 182, 212, 0.06)",
   },
   purple: {
     primary: "#c026d3",
-    accent: "#00f0ff",
-    secondary: "#ffb01f",
+    accent: "#06b6d4",
+    secondary: "#ff9900",
     glow: "rgba(192, 38, 211, 0.45)",
-    grid: "rgba(192, 38, 211, 0.12)",
-    dark: "#0e0517",
-    bgRgba: "rgba(192, 38, 211, 0.05)",
+    grid: "rgba(192, 38, 211, 0.1)",
+    dark: "#0a0810",
+    bgRgba: "rgba(192, 38, 211, 0.06)",
   },
 };
 
@@ -69,6 +131,7 @@ export type RenderCompositionOptions = {
   isLive: boolean;
   visualizerEnabled: boolean;
   musicLightsEnabled?: boolean;
+  lightingConfig?: LightingConfig;
   theme: BattlestationTheme;
   vizMode: VisualizerMode;
   artist: string;
@@ -163,6 +226,7 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
     isLive,
     visualizerEnabled,
     musicLightsEnabled = true,
+    lightingConfig,
     theme,
     vizMode,
     artist,
@@ -185,29 +249,37 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
   } = opts;
 
   const palette = THEME_PALETTES[theme];
+  const activeLighting: LightingConfig = lightingConfig ?? {
+    ...DEFAULT_LIGHTING_CONFIG,
+    enabled: musicLightsEnabled,
+  };
+  const lightsOn = activeLighting.enabled && musicLightsEnabled;
+  const lightIntensity = Math.max(0.1, Math.min(1, activeLighting.intensity));
+  const cyberGlowFactor = Math.max(0, Math.min(1, activeLighting.cyberGlow));
+  const presetAccent = LIGHTING_PRESET_INFO[activeLighting.preset].swatch;
   const nowMs = Date.now();
   const tempoScale = bpm ? Math.max(0.65, Math.min(1.6, bpm / 120)) : 1;
 
-  // 1. Cyberpunk Studio Background (deep dark metallic slate with vignette)
+  // 1. Technical Rack Studio Background (deep slate with subtle cyberpunk aura)
   ctx.save();
-  ctx.fillStyle = "#06080d";
+  ctx.fillStyle = "#040507";
   ctx.fillRect(0, 0, width, height);
 
-  // Radial ambient gradient flare matching theme (pulses on kick)
+  // Radial ambient gradient flare matching theme & lighting glow
   const bgGrad = ctx.createRadialGradient(
-    width * 0.28,
+    width * 0.24,
     height * 0.5,
-    50,
-    width * 0.28,
+    40,
+    width * 0.24,
     height * 0.5,
-    820 + (isLive ? kickPulse * 140 * tempoScale : 0),
+    780 + (isLive ? kickPulse * 160 * tempoScale : 0) + cyberGlowFactor * 200,
   );
-  bgGrad.addColorStop(0, palette.bgRgba);
+  bgGrad.addColorStop(0, lightsOn ? `${presetAccent}${Math.round(14 + cyberGlowFactor * 26).toString(16).padStart(2, "0")}` : palette.bgRgba);
   bgGrad.addColorStop(1, "transparent");
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle isometric background grid
+  // Subtle 32px technical blueprint grid
   ctx.strokeStyle = palette.grid;
   ctx.lineWidth = 1;
   const gridSize = 48;
@@ -222,23 +294,23 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
   }
   ctx.stroke();
 
-  // Modern Sleek Studio RGB Light Rails along top & bottom edges (chase speed locked to BPM)
-  if (musicLightsEnabled) {
-    const bladeCount = 28;
+  // Modern Sleek Studio RGB Light Rails along top & bottom edges (controlled by Lighting Controller)
+  if (lightsOn) {
+    const bladeCount = 32;
     const marginX = 88;
     const railWidth = width - marginX * 2;
     const slotW = railWidth / bladeCount;
-    const bladeW = Math.max(20, slotW * 0.72);
-    const bladeH = 8;
+    const bladeW = Math.max(18, slotW * 0.74);
+    const bladeH = 7;
     const chasePhase = isLive && bpm ? Math.floor(beatPhase * 4) : Math.floor(nowMs / (140 / tempoScale));
 
-    for (const railY of [20, height - 28]) {
+    for (const railY of [18, height - 25]) {
       ctx.save();
-      ctx.fillStyle = "rgba(10, 14, 22, 0.88)";
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+      ctx.fillStyle = "rgba(9, 12, 16, 0.92)";
+      ctx.strokeStyle = "rgba(51, 65, 85, 0.7)";
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.roundRect(marginX - 10, railY - 4, railWidth + 20, bladeH + 8, 9);
+      ctx.roundRect(marginX - 10, railY - 4, railWidth + 20, bladeH + 8, 4);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
@@ -248,31 +320,37 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
         const bandNorm = i / (bladeCount - 1);
         const bandVal = isLive
           ? sampleBandEnergy(freqBins, bandNorm, bassLevel, midLevel, kickPulse, beatPhase, tempoScale)
-          : 0.28 + 0.22 * Math.sin(nowMs * 0.004 + i * 0.42);
+          : 0.25 + 0.2 * Math.sin(nowMs * 0.004 + i * 0.42);
         const isChaseOn = (i + chasePhase) % 4 === 0;
-        const intensity = isLive
-          ? Math.min(1, 0.26 + bandVal * 0.68 + kickPulse * 0.32 + (isChaseOn ? 0.14 : 0))
+        const rawIntensity = isLive
+          ? Math.min(1, 0.22 + bandVal * 0.72 + kickPulse * 0.34 + (isChaseOn ? 0.14 : 0))
           : isChaseOn
-          ? 0.65
-          : 0.22;
-        const hue = ((i / bladeCount) * 280 + nowMs * 0.025) % 360;
-        const bladeColor = `hsl(${hue}, 95%, 62%)`;
+          ? 0.62
+          : 0.24;
+        const alpha = Math.max(0.08, Math.min(1, rawIntensity * (0.28 + lightIntensity * 0.85)));
+        const bladeColor = resolveLightingBarColor(
+          activeLighting.preset,
+          i,
+          bladeCount,
+          nowMs * 0.025,
+          60,
+        );
 
         ctx.save();
-        ctx.globalAlpha = intensity;
+        ctx.globalAlpha = alpha;
         ctx.shadowColor = bladeColor;
-        ctx.shadowBlur = isLive ? 12 + bassLevel * 16 + kickPulse * 20 * tempoScale : 8;
+        ctx.shadowBlur = cyberGlowFactor * (isLive ? 14 + bassLevel * 18 + kickPulse * 24 * tempoScale : 12);
         ctx.fillStyle = bladeColor;
         ctx.beginPath();
-        ctx.roundRect(bx, railY, bladeW, bladeH, 4);
+        ctx.roundRect(bx, railY, bladeW, bladeH, 2);
         ctx.fill();
 
         // Frosted diffuser specular core
         ctx.shadowBlur = 0;
-        ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
-        ctx.globalAlpha = intensity * 0.6;
+        ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+        ctx.globalAlpha = alpha * 0.55;
         ctx.beginPath();
-        ctx.roundRect(bx + 3, railY + 1.5, Math.max(4, bladeW - 6), 2, 1);
+        ctx.roundRect(bx + 3, railY + 1.5, Math.max(4, bladeW - 6), 1.8, 1);
         ctx.fill();
         ctx.restore();
       }
@@ -338,42 +416,57 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
     ctx.restore();
   }
 
-  // Revolving Bi-Directional Radial Spectrum Ring around Disc (revolves CLOCKWISE, opposite the disc)
+  // Revolving 96-Band Real-Time Audio Spectrum Frequency Bar Analyzer around the Rotating Desk (revolves CLOCKWISE, opposite the disc)
   if (visualizerEnabled) {
-    const radialBars = 72;
+    const radialBars = 96;
     const baseRingR = vinylRadius + 30;
     const barOrbitAngle = nowMs * 0.00052 * tempoScale + (isLive ? beatPhase * 0.14 : 0);
     const radialSmooth = getBarSmooth("disc-radial", radialBars);
     const radialPeaks = getBarSmooth("disc-radial-peaks", radialBars);
 
-    // Sleek anchor orbit ring
+    // Sleek anchor orbit ring + outer frequency ceiling reference ring
     ctx.save();
-    ctx.strokeStyle = isLive ? palette.primary : palette.grid;
-    ctx.globalAlpha = isLive ? 0.36 + kickPulse * 0.35 : 0.25;
+    ctx.strokeStyle = lightsOn ? presetAccent : isLive ? palette.primary : palette.grid;
+    ctx.globalAlpha = isLive ? 0.42 + kickPulse * 0.35 : 0.26;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(0, 0, baseRingR, 0, Math.PI * 2);
     ctx.stroke();
+
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.16)";
+    ctx.setLineDash([4, 8]);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, baseRingR + 74, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
     ctx.restore();
+
+    const innerWavePts: Array<{ x: number; y: number }> = [];
 
     for (let i = 0; i < radialBars; i++) {
       const angle = barOrbitAngle + (i / radialBars) * Math.PI * 2 - Math.PI / 2;
-      const norm = (i % (radialBars / 2)) / (radialBars / 2);
+      // Fold spectrum cleanly across 2 symmetric halves around the ring (sub-bass -> highs -> sub-bass)
+      const halfCount = radialBars / 2;
+      const idxInHalf = i < halfCount ? i : radialBars - 1 - i;
+      const norm = idxInHalf / (halfCount - 1);
+
       const rawEnergy = isLive
         ? sampleBandEnergy(freqBins, norm, bassLevel, midLevel, kickPulse, beatPhase, tempoScale)
-        : 0.22 + 0.16 * Math.sin(nowMs * 0.0032 + i * 0.36) + 0.08 * Math.cos(nowMs * 0.0052 - i * 0.22);
+        : 0.22 + 0.16 * Math.sin(nowMs * 0.0032 + i * 0.28) + 0.08 * Math.cos(nowMs * 0.0052 - i * 0.18);
 
+      const fallRate = 0.72 + norm * 0.1;
       radialSmooth[i] =
         rawEnergy > radialSmooth[i]
-          ? radialSmooth[i] + (rawEnergy - radialSmooth[i]) * 0.74
-          : radialSmooth[i] * 0.74;
+          ? radialSmooth[i] + (rawEnergy - radialSmooth[i]) * 0.78
+          : radialSmooth[i] * fallRate;
       const energy = radialSmooth[i];
-      radialPeaks[i] = energy >= radialPeaks[i] ? energy : Math.max(energy, radialPeaks[i] - 0.012);
+      radialPeaks[i] = energy >= radialPeaks[i] ? energy : Math.max(energy, radialPeaks[i] - 0.011);
 
-      // Both sides: outward primary bar + inward mirrored clip bar
-      const outLen = 7 + energy * (66 + (isLive ? kickPulse * 26 * tempoScale : 6));
-      const inLen = 5 + energy * 18;
-      const peakR = baseRingR + 7 + radialPeaks[i] * (66 + (isLive ? kickPulse * 26 * tempoScale : 6)) + 5;
+      // Dual-sided bars pulsing outward and inward dynamically with audio stream
+      const outLen = 8 + energy * (74 + (isLive ? kickPulse * 28 * tempoScale : 8));
+      const inLen = 6 + energy * (20 + (isLive ? bassLevel * 8 : 0));
+      const peakR = baseRingR + 8 + radialPeaks[i] * (74 + (isLive ? kickPulse * 28 * tempoScale : 8)) + 5;
 
       const cosA = Math.cos(angle);
       const sinA = Math.sin(angle);
@@ -382,30 +475,57 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
       const xOut = cosA * (baseRingR + outLen);
       const yOut = sinA * (baseRingR + outLen);
 
-      const hue = ((i / radialBars) * 320 + nowMs * 0.03 * tempoScale) % 360;
-      const barColor = `hsl(${hue}, 95%, ${isLive ? 60 : 52}%)`;
+      innerWavePts.push({ x: xIn, y: yIn });
+
+      const barColor = lightsOn
+        ? resolveLightingBarColor(activeLighting.preset, i, radialBars, nowMs * 0.03 * tempoScale, isLive ? 60 : 52)
+        : `hsl(${((i / radialBars) * 320 + nowMs * 0.03 * tempoScale) % 360}, 95%, ${isLive ? 60 : 52}%)`;
+
+      ctx.save();
       ctx.strokeStyle = barColor;
-      ctx.globalAlpha = isLive ? 0.92 : 0.65;
-      ctx.lineWidth = 3.8;
+      ctx.globalAlpha = isLive ? Math.min(1, 0.78 + energy * 0.22) : 0.65;
+      if (cyberGlowFactor > 0.05 && energy > 0.35) {
+        ctx.shadowColor = barColor;
+        ctx.shadowBlur = cyberGlowFactor * (6 + energy * 14 + kickPulse * 10);
+      }
+      ctx.lineWidth = 3.2;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(xIn, yIn);
       ctx.lineTo(xOut, yOut);
       ctx.stroke();
 
-      // Floating outer peak cap
+      // Floating outer peak-hold cap
+      ctx.shadowBlur = 0;
       ctx.fillStyle = kickPulse > 0.45 && isLive ? "#ffffff" : barColor;
       ctx.beginPath();
-      ctx.arc(cosA * peakR, sinA * peakR, 1.8, 0, Math.PI * 2);
+      ctx.arc(cosA * peakR, sinA * peakR, 1.7, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
+    }
+
+    // Subtle inner harmonic polygon connecting inward bar tips around the desk
+    if (innerWavePts.length > 2) {
+      ctx.save();
+      ctx.strokeStyle = lightsOn ? presetAccent : palette.accent;
+      ctx.globalAlpha = isLive ? 0.35 + kickPulse * 0.3 : 0.22;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      innerWavePts.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      });
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
     ctx.lineCap = "butt";
   }
 
-  // Vinyl outer shadow
-  ctx.shadowColor = palette.glow;
-  ctx.shadowBlur = isLive ? 35 + bassLevel * 25 + kickPulse * 34 : 18;
+  // Vinyl outer shadow scaled by cyberpunk glow & bass
+  ctx.shadowColor = lightsOn ? presetAccent : palette.glow;
+  ctx.shadowBlur = (0.35 + cyberGlowFactor * 0.9) * (isLive ? 35 + bassLevel * 25 + kickPulse * 34 : 18);
 
   // Outer edge rim
   ctx.beginPath();

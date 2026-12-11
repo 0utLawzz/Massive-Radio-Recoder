@@ -57,8 +57,13 @@ import { fetchNowPlaying, STATIONS, type Station } from "@/lib/stations";
 import { fetchAlbumArtwork, getYouTubeSearchUrl, parseTrackMeta } from "@/lib/artwork";
 import { embedMp3Metadata, renderArtworkThumbnailDataUrl } from "@/lib/id3";
 import {
+  DEFAULT_LIGHTING_CONFIG,
+  LIGHTING_PRESET_INFO,
   renderVideoComposition,
+  resolveLightingBarColor,
   type BattlestationTheme,
+  type LightingConfig,
+  type LightingPreset,
   type VisualizerMode,
 } from "@/lib/video-composition";
 import {
@@ -330,12 +335,14 @@ export function Deck() {
   const [canDirect, setCanDirect] = useState(false);
   const [soundFx, setSoundFx] = useState(true);
 
-  // Expand/Collapse metadata panel, Visualizer toggle & Old-Fashioned Music Lights
+  // Expand/Collapse metadata panel, Visualizer toggle & Studio Lighting Controller
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [visualizerEnabled, setVisualizerEnabled] = useState(true);
   const visualizerEnabledRef = useRef(true);
   const [musicLightsEnabled, setMusicLightsEnabled] = useState(true);
   const musicLightsEnabledRef = useRef(true);
+  const [lightingConfig, setLightingConfig] = useState<LightingConfig>(DEFAULT_LIGHTING_CONFIG);
+  const lightingConfigRef = useRef<LightingConfig>(DEFAULT_LIGHTING_CONFIG);
 
   // Recording Scheduler State (Settings Tab)
   const [scheduleEnabled, setScheduleEnabled] = useState(false);
@@ -502,6 +509,29 @@ export function Deck() {
       if (savedSchedFmt === "audio" || savedSchedFmt === "video") setScheduleFormat(savedSchedFmt);
       const savedLights = window.localStorage.getItem("outlawz_music_lights");
       if (savedLights === "false") setMusicLightsEnabled(false);
+
+      const savedLightingJson = window.localStorage.getItem("outlawz_lighting_config");
+      if (savedLightingJson) {
+        const parsedCfg = JSON.parse(savedLightingJson) as Partial<LightingConfig>;
+        setLightingConfig((prev) => ({
+          enabled: typeof parsedCfg.enabled === "boolean" ? parsedCfg.enabled : savedLights !== "false",
+          preset:
+            parsedCfg.preset && parsedCfg.preset in LIGHTING_PRESET_INFO
+              ? parsedCfg.preset
+              : prev.preset,
+          intensity:
+            typeof parsedCfg.intensity === "number"
+              ? Math.max(0.1, Math.min(1, parsedCfg.intensity))
+              : prev.intensity,
+          cyberGlow:
+            typeof parsedCfg.cyberGlow === "number"
+              ? Math.max(0, Math.min(1, parsedCfg.cyberGlow))
+              : prev.cyberGlow,
+        }));
+        if (typeof parsedCfg.enabled === "boolean") {
+          setMusicLightsEnabled(parsedCfg.enabled);
+        }
+      }
     } catch {
       // Ignore storage access errors
     }
@@ -539,10 +569,11 @@ export function Deck() {
       window.localStorage.setItem("outlawz_sched_stop", scheduleStop);
       window.localStorage.setItem("outlawz_sched_fmt", scheduleFormat);
       window.localStorage.setItem("outlawz_music_lights", String(musicLightsEnabled));
+      window.localStorage.setItem("outlawz_lighting_config", JSON.stringify(lightingConfig));
     } catch {
       // Ignore
     }
-  }, [autoSplitTracks, autoSaveTarget, scheduleStart, scheduleStop, scheduleFormat, musicLightsEnabled]);
+  }, [autoSplitTracks, autoSaveTarget, scheduleStart, scheduleStop, scheduleFormat, musicLightsEnabled, lightingConfig]);
 
   useEffect(() => {
     recordModeRef.current = recordMode;
@@ -554,7 +585,8 @@ export function Deck() {
 
   useEffect(() => {
     musicLightsEnabledRef.current = musicLightsEnabled;
-  }, [musicLightsEnabled]);
+    lightingConfigRef.current = { ...lightingConfig, enabled: musicLightsEnabled };
+  }, [musicLightsEnabled, lightingConfig]);
 
   useEffect(() => {
     autoSplitTracksRef.current = autoSplitTracks;
@@ -1115,6 +1147,7 @@ export function Deck() {
         isLive,
         visualizerEnabled: visualizerEnabledRef.current,
         musicLightsEnabled: musicLightsEnabledRef.current,
+        lightingConfig: lightingConfigRef.current,
         theme,
         vizMode,
         artist: parsed.artist,
@@ -2018,53 +2051,56 @@ export function Deck() {
     appendLog(`CUSTOM_FEED_CONFIGURED: ${newStation.name}`);
   }
 
-  // Visual Palette dynamic mappings based on Battlestation Theme
+  // Technical Rack Mount Palette mappings (Variation 1)
   const themeClasses = {
     gold: {
-      accentText: "text-[#ffb01f]",
-      accentBg: "bg-[#ffb01f]",
-      accentBorder: "border-[#ffb01f]",
-      glowBorder: "border-[#ffb01f]/50 hover:border-[#ffb01f]",
-      ringColor: "ring-[#ffb01f]",
-      badgeBg: "bg-[#ffb01f]/10 text-[#ffb01f] border-[#ffb01f]/30",
-      hudGlow: "shadow-[0_0_20px_rgba(255,176,31,0.25)]",
-      panelBg: "bg-[#0d0e12]/90 border-[#2a2417]",
-      subPanelBg: "bg-[#15171e]/75 border-[#382d1b]",
-      recBg: "bg-[#ff2a51]",
+      accentText: "text-[#ff9900]",
+      accentBg: "bg-[#ff9900]",
+      accentBorder: "border-[#ff9900]",
+      glowBorder: "border-[#ff9900]/70 hover:border-[#ff9900]",
+      ringColor: "ring-[#ff9900]",
+      badgeBg: "bg-[#ff9900]/15 text-[#ff9900] border-[#ff9900]/60",
+      hudGlow: "",
+      panelBg: "bg-[#11141a] border-[#334155]",
+      subPanelBg: "bg-[#11141a] border-[#334155]",
+      cellBg: "bg-[#090c10] border-[#334155]",
+      recBg: "bg-[#ef4444]",
       sliderClass: "theme-slider-gold",
       checkClass: "theme-check-gold",
-      flankColor: "text-[#ffb01f]",
+      flankColor: "text-[#ff9900]",
       battlestationBg: "cyber-battlestation-gold",
-      hex: "#ffb01f",
+      hex: "#ff9900",
     },
     cyan: {
-      accentText: "text-[#00f0ff]",
-      accentBg: "bg-[#00f0ff]",
-      accentBorder: "border-[#00f0ff]",
-      glowBorder: "border-[#00f0ff]/50 hover:border-[#00f0ff]",
-      ringColor: "ring-[#00f0ff]",
-      badgeBg: "bg-[#00f0ff]/10 text-[#00f0ff] border-[#00f0ff]/30",
-      hudGlow: "shadow-[0_0_20px_rgba(0,240,255,0.25)]",
-      panelBg: "bg-[#040e17]/90 border-[#00384d]",
-      subPanelBg: "bg-[#081a29]/75 border-[#004f6e]",
-      recBg: "bg-[#ff2a51]",
+      accentText: "text-[#06b6d4]",
+      accentBg: "bg-[#06b6d4]",
+      accentBorder: "border-[#06b6d4]",
+      glowBorder: "border-[#06b6d4]/70 hover:border-[#06b6d4]",
+      ringColor: "ring-[#06b6d4]",
+      badgeBg: "bg-[#06b6d4]/15 text-[#06b6d4] border-[#06b6d4]/60",
+      hudGlow: "",
+      panelBg: "bg-[#11141a] border-[#334155]",
+      subPanelBg: "bg-[#11141a] border-[#334155]",
+      cellBg: "bg-[#090c10] border-[#334155]",
+      recBg: "bg-[#ef4444]",
       sliderClass: "theme-slider-cyan",
       checkClass: "theme-check-cyan",
-      flankColor: "text-[#00f0ff]",
+      flankColor: "text-[#06b6d4]",
       battlestationBg: "cyber-battlestation-cyan",
-      hex: "#00f0ff",
+      hex: "#06b6d4",
     },
     purple: {
       accentText: "text-[#c026d3]",
       accentBg: "bg-[#c026d3]",
       accentBorder: "border-[#c026d3]",
-      glowBorder: "border-[#c026d3]/50 hover:border-[#c026d3]",
+      glowBorder: "border-[#c026d3]/70 hover:border-[#c026d3]",
       ringColor: "ring-[#c026d3]",
-      badgeBg: "bg-[#c026d3]/10 text-[#c026d3] border-[#c026d3]/30",
-      hudGlow: "shadow-[0_0_20px_rgba(192,38,211,0.25)]",
-      panelBg: "bg-[#0c0617]/90 border-[#38114f]",
-      subPanelBg: "bg-[#180e2b]/75 border-[#501a6f]",
-      recBg: "bg-[#ff2a51]",
+      badgeBg: "bg-[#c026d3]/15 text-[#c026d3] border-[#c026d3]/60",
+      hudGlow: "",
+      panelBg: "bg-[#11141a] border-[#334155]",
+      subPanelBg: "bg-[#11141a] border-[#334155]",
+      cellBg: "bg-[#090c10] border-[#334155]",
+      recBg: "bg-[#ef4444]",
       sliderClass: "theme-slider-purple",
       checkClass: "theme-check-purple",
       flankColor: "text-[#c026d3]",
@@ -2078,7 +2114,7 @@ export function Deck() {
   return (
     <div
       ref={deckRef}
-      className={`flex flex-col gap-5 text-fg font-sans rounded-2xl transition-all duration-500 relative overflow-hidden ${themeClasses.battlestationBg} p-2 sm:p-5`}
+      className={`flex flex-col gap-3 text-fg font-sans relative ${themeClasses.battlestationBg}`}
       suppressHydrationWarning
     >
       {/* Custom Background Image Layer */}
@@ -2118,72 +2154,58 @@ export function Deck() {
         className="hidden"
       />
 
-      {/* Ambient Cyber Flank Chevrons */}
-      <div className="pointer-events-none fixed left-1.5 top-1/3 hidden 2xl:flex flex-col gap-5 z-10 opacity-60">
-        {[...Array(6)].map((_, i) => (
-          <div key={i} className="flex items-center gap-1.5">
-            <span className={`cyber-chevron ${themeClasses.flankColor} animate-chevron-flow`} style={{ animationDelay: `${i * 180}ms` }} />
-            <span className={`cyber-chevron ${themeClasses.flankColor} animate-chevron-flow`} style={{ animationDelay: `${i * 180 + 90}ms` }} />
-          </div>
-        ))}
-      </div>
-      <div className="pointer-events-none fixed right-1.5 top-1/3 hidden 2xl:flex flex-col gap-5 z-10 opacity-60 rotate-180">
-        {[...Array(6)].map((_, i) => (
-          <div key={i} className="flex items-center gap-1.5">
-            <span className={`cyber-chevron ${themeClasses.flankColor} animate-chevron-flow`} style={{ animationDelay: `${i * 180}ms` }} />
-            <span className={`cyber-chevron ${themeClasses.flankColor} animate-chevron-flow`} style={{ animationDelay: `${i * 180 + 90}ms` }} />
-          </div>
-        ))}
-      </div>
-
-      {/* HUD Top Header with Deck / Settings Navigation Tabs */}
-      <header className={`relative z-10 rounded-xl border p-4 sm:p-5 backdrop-blur-md ${themeClasses.panelBg} ${themeClasses.hudGlow}`}>
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          {/* OutLawZ Logo with Live Circular Emblem */}
+      {/* 01: TOP RACK BRAND HEADER */}
+      <header className={`relative z-10 rounded border px-4 py-2 ${themeClasses.panelBg}`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3.5">
-            <div className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-white/15 bg-black/80 shadow-inner overflow-hidden">
-              <div className={`absolute inset-0 rounded-full border border-dashed ${themeClasses.accentBorder} opacity-50 animate-cyber-radar`} />
+            <div className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border ${themeClasses.accentBorder} bg-black overflow-hidden`}>
               <img
                 src={activeLogoUrl}
                 alt="OutLawZ Emblem"
-                className="h-12 w-12 rounded-full object-cover"
+                className="h-full w-full rounded-full object-cover"
               />
             </div>
 
             <div>
               <div className="flex items-center gap-2">
-                <span className={`font-orbitron text-xl sm:text-2xl font-black tracking-wider ${themeClasses.accentText} drop-shadow-[0_0_12px_currentColor]`}>
+                <h1 className="font-syne text-xl sm:text-[1.4rem] font-extrabold tracking-tight text-white leading-none">
                   OutLawZ
-                </span>
-                <span className="text-[10px] font-tech text-white/50 tracking-widest border border-white/20 px-1.5 py-0.5 rounded">
+                </h1>
+                <span className={`text-[10px] font-tech ${themeClasses.accentText} tracking-widest border border-[#334155] px-1.5 py-0.5 rounded-[2px] uppercase`}>
                   ™ BE THE NAME
                 </span>
               </div>
-              <p className="font-tech text-xs tracking-wider text-muted mt-0.5 flex items-center gap-2">
-                <span className={`inline-block h-2 w-2 rounded-full ${recording ? "bg-red-500 animate-ping" : "bg-emerald-400 animate-pulse"}`} />
+              <div className="font-tech text-[11px] tracking-wider text-muted mt-0.5 flex items-center gap-2">
+                <span
+                  className={`inline-block h-1.5 w-1.5 rounded-full ${
+                    recording ? "bg-red-500 animate-ping" : "bg-emerald-500 shadow-[0_0_6px_#10b981]"
+                  }`}
+                />
                 <span>CYBER HUD // AUDIO & FULL HD 1080P RECORDER</span>
-                <span className="text-white/30 hidden sm:inline">|</span>
-                <span className="text-white/60 hidden sm:inline">{station.name}</span>
-              </p>
+                <span className="text-[#334155] hidden sm:inline">|</span>
+                <span className="text-slate-300 hidden sm:inline">{station.name}</span>
+              </div>
             </div>
           </div>
 
-          {/* Primary Workspace Tabs: PLAYER DECK | SETTINGS */}
-          <nav className="flex items-center gap-2 bg-black/60 border border-white/10 p-1.5 rounded-xl font-orbitron text-xs" aria-label="Workspace Tabs">
+          <nav
+            className="flex items-center gap-1 bg-black border border-[#334155] p-0.5 rounded font-tech text-[11px]"
+            aria-label="Workspace Tabs"
+          >
             <button
               type="button"
               onClick={() => {
                 setActiveTab("deck");
                 if (soundFx) playCyberSfx("click");
               }}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold tracking-wider transition-all ${
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-[2px] font-bold tracking-wider transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === "deck"
-                  ? `${themeClasses.accentBg} text-black ${themeClasses.hudGlow}`
-                  : "text-muted hover:text-white hover:bg-white/5"
+                  ? `${themeClasses.accentBg} text-black`
+                  : "text-muted hover:text-white"
               }`}
               suppressHydrationWarning
             >
-              <Radio className="h-3.5 w-3.5" />
+              <Radio className="h-3 w-3" />
               <span>PLAYER DECK</span>
             </button>
             <button
@@ -2192,14 +2214,14 @@ export function Deck() {
                 setActiveTab("settings");
                 if (soundFx) playCyberSfx("click");
               }}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold tracking-wider transition-all ${
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-[2px] font-bold tracking-wider transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === "settings"
-                  ? `${themeClasses.accentBg} text-black ${themeClasses.hudGlow}`
-                  : "text-muted hover:text-white hover:bg-white/5"
+                  ? `${themeClasses.accentBg} text-black`
+                  : "text-muted hover:text-white"
               }`}
               suppressHydrationWarning
             >
-              <Settings className="h-3.5 w-3.5" />
+              <Settings className="h-3 w-3" />
               <span>SETTINGS</span>
             </button>
           </nav>
@@ -2785,53 +2807,120 @@ export function Deck() {
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/10 font-tech text-xs">
-              <div className="text-muted">
-                <span>Songs Auto-Saved: </span>
-                <span className="text-white font-bold">{autoSavedCount}</span>
-                {lastAutoSavedSong && (
-                  <span className="block text-[11px] text-emerald-400 truncate max-w-[260px]">
-                    Last: {lastAutoSavedSong}
-                  </span>
-                )}
+            <div className="flex flex-col gap-3 pt-3 border-t border-[#334155] font-tech text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-muted">
+                  <span>Songs Auto-Saved: </span>
+                  <span className="text-white font-bold">{autoSavedCount}</span>
+                  {lastAutoSavedSong && (
+                    <span className="block text-[11px] text-emerald-400 truncate max-w-[260px]">
+                      Last: {lastAutoSavedSong}
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !musicLightsEnabled;
+                    setMusicLightsEnabled(next);
+                    setLightingConfig((prev) => ({ ...prev, enabled: next }));
+                    if (soundFx) playCyberSfx("click");
+                    appendLog(`STUDIO_LIGHTS: ${next ? "ON" : "OFF"}`);
+                  }}
+                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded border font-bold transition-colors ${
+                    musicLightsEnabled
+                      ? themeClasses.badgeBg
+                      : "border-[#334155] bg-[#090c10] text-muted hover:text-white"
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>STUDIO LIGHTING: {musicLightsEnabled ? "ON" : "OFF"}</span>
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !musicLightsEnabled;
-                  setMusicLightsEnabled(next);
-                  if (soundFx) playCyberSfx("click");
-                  appendLog(`MUSIC_LIGHTS: ${next ? "ON" : "OFF"}`);
-                }}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border font-bold transition-colors ${
-                  musicLightsEnabled
-                    ? "border-amber-400/60 bg-amber-950/30 text-amber-300 shadow-[0_0_12px_rgba(255,176,31,0.25)]"
-                    : "border-white/15 bg-black/40 text-muted hover:text-white"
-                }`}
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>STUDIO LIGHT BAR: {musicLightsEnabled ? "ON" : "OFF"}</span>
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#090c10] border border-[#334155] rounded p-3">
+                <div>
+                  <div className="flex justify-between mb-1 text-[11px]">
+                    <span className="text-muted uppercase">Light Intensity</span>
+                    <span className="text-white font-bold tabular-nums">{Math.round(lightingConfig.intensity * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.1"
+                    max="1"
+                    step="0.05"
+                    value={lightingConfig.intensity}
+                    onChange={(e) =>
+                      setLightingConfig((prev) => ({ ...prev, intensity: parseFloat(e.target.value) }))
+                    }
+                    className={`w-full cursor-pointer ${themeClasses.sliderClass}`}
+                    style={{ accentColor: themeClasses.hex }}
+                  />
+                </div>
+                <div>
+                  <div className="flex justify-between mb-1 text-[11px]">
+                    <span className="text-muted uppercase">Cyberpunk Glow</span>
+                    <span className="text-white font-bold tabular-nums">{Math.round(lightingConfig.cyberGlow * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={lightingConfig.cyberGlow}
+                    onChange={(e) =>
+                      setLightingConfig((prev) => ({ ...prev, cyberGlow: parseFloat(e.target.value) }))
+                    }
+                    className={`w-full cursor-pointer ${themeClasses.sliderClass}`}
+                    style={{ accentColor: themeClasses.hex }}
+                  />
+                </div>
+                <div className="sm:col-span-2 flex flex-wrap items-center gap-1.5 pt-1">
+                  {(Object.keys(LIGHTING_PRESET_INFO) as LightingPreset[]).map((presetKey) => {
+                    const info = LIGHTING_PRESET_INFO[presetKey];
+                    const active = lightingConfig.preset === presetKey;
+                    return (
+                      <button
+                        key={presetKey}
+                        type="button"
+                        onClick={() => {
+                          setLightingConfig((prev) => ({ ...prev, preset: presetKey, enabled: true }));
+                          setMusicLightsEnabled(true);
+                          if (soundFx) playCyberSfx("click");
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] border text-[11px] font-bold transition-colors ${
+                          active
+                            ? "border-white text-white bg-white/10"
+                            : "border-[#334155] bg-[#11141a] text-muted hover:text-white"
+                        }`}
+                      >
+                        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: info.swatch }} />
+                        <span>{info.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </section>
         </div>
       )}
 
-      {/* PLAYER DECK TAB */}
+      {/* PLAYER DECK TAB — VARIATION 1: TECHNICAL RACK MOUNT */}
       {activeTab === "deck" && (
         <>
-          {/* Station Selector Bar */}
-          <section className={`relative z-10 rounded-xl border p-3.5 backdrop-blur-md ${themeClasses.panelBg}`} suppressHydrationWarning>
-            <div className="flex items-center justify-between mb-2.5 px-1">
+          {/* 02: TRANSMISSION FREQUENCIES SELECTOR */}
+          <section className={`relative z-10 rounded border px-3 py-2 ${themeClasses.panelBg}`} suppressHydrationWarning>
+            <div className="flex items-center justify-between mb-1.5">
               <div className="flex items-center gap-2">
-                <Radio className={`h-4 w-4 ${themeClasses.accentText}`} />
-                <span className="font-tech text-xs tracking-widest uppercase text-muted">TRANSMISSION FREQUENCIES</span>
+                <Radio className={`h-3.5 w-3.5 ${themeClasses.accentText}`} />
+                <span className="font-tech text-[11px] tracking-widest uppercase text-muted">TRANSMISSION FREQUENCIES</span>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveTab("settings")}
-                className={`font-tech text-xs inline-flex items-center gap-1 border px-2 py-1 rounded transition-colors ${themeClasses.badgeBg}`}
+                className={`font-tech text-[11px] inline-flex items-center gap-1 ${themeClasses.accentText} hover:underline`}
                 suppressHydrationWarning
               >
                 <Settings className="h-3 w-3" />
@@ -2839,7 +2928,7 @@ export function Deck() {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
               {stationsList.map((item) => {
                 const selected = item.id === station.id;
                 return (
@@ -2862,21 +2951,21 @@ export function Deck() {
                       }
                       appendLog(`CHANNEL_SWITCHED: ${item.name}`);
                     }}
-                    className={`relative rounded-lg border px-3 py-2.5 text-left transition-all duration-200 disabled:opacity-50 ${
+                    className={`rounded-[3px] border px-2.5 py-1.5 text-left transition-colors disabled:opacity-50 ${
                       selected
-                        ? `${themeClasses.accentBorder} bg-black/60 shadow-[0_0_15px_rgba(255,255,255,0.08)] ring-1 ${themeClasses.ringColor}`
-                        : "border-white/10 bg-black/40 hover:border-white/30"
+                        ? `${themeClasses.accentBorder} ${themeClasses.badgeBg}`
+                        : "border-[#334155] bg-[#0c0f14] hover:border-slate-500"
                     }`}
                     suppressHydrationWarning
                   >
-                    <div className="flex items-center justify-between">
-                      <span className={`block font-orbitron text-sm font-bold truncate ${selected ? themeClasses.accentText : "text-white/80"}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`font-syne text-xs sm:text-[13px] font-bold truncate ${selected ? themeClasses.accentText : "text-slate-200"}`}>
                         {item.name}
                       </span>
-                      {selected && <span className={`h-1.5 w-1.5 rounded-full ${themeClasses.accentBg} animate-ping`} />}
+                      {selected && <span className={`text-[10px] ${themeClasses.accentText}`}>●</span>}
                     </div>
-                    <span className="mt-1 block text-xs text-muted truncate font-tech">{item.tagline}</span>
-                    <div className="mt-1.5 flex items-center gap-1.5 text-[10px] font-tech text-white/40">
+                    <span className="block text-[10px] text-muted truncate font-tech">{item.tagline}</span>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-[10px] font-tech text-slate-500">
                       <Wifi className="h-2.5 w-2.5 text-emerald-400" />
                       <span>{item.bitrate} KBPS</span>
                     </div>
@@ -2886,54 +2975,37 @@ export function Deck() {
             </div>
           </section>
 
-          {/* Main HUD Deck: Player, Expandable Metadata, Digital Timer/Status, 1080p D3 Stage, and Monitor Controls */}
-          <section className={`relative z-10 rounded-xl border p-4 sm:p-6 backdrop-blur-md ${themeClasses.panelBg} overflow-hidden`} suppressHydrationWarning>
-            {/* Decorative HUD Corner Accents */}
-            <div className={`absolute top-0 left-0 w-3 h-3 border-t-2 border-l-2 ${themeClasses.accentBorder} m-1 pointer-events-none`} />
-            <div className={`absolute top-0 right-0 w-3 h-3 border-t-2 border-r-2 ${themeClasses.accentBorder} m-1 pointer-events-none`} />
-            <div className={`absolute bottom-0 left-0 w-3 h-3 border-b-2 border-l-2 ${themeClasses.accentBorder} m-1 pointer-events-none`} />
-            <div className={`absolute bottom-0 right-0 w-3 h-3 border-b-2 border-r-2 ${themeClasses.accentBorder} m-1 pointer-events-none`} />
+          {/* 03: MAIN RACK CONSOLE (STAGE + 340PX TELEMETRY RACK) */}
+          <div className="relative z-10 grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-3 items-stretch">
+            {/* LEFT: MAIN RACK STAGE CARD */}
+            <section className={`rounded border p-3 flex flex-col gap-2.5 ${themeClasses.panelBg}`} suppressHydrationWarning>
+              {/* Stage Top Header: Track Meta + Record Controls */}
+              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 border-b border-[#334155] pb-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="bg-red-500/15 border border-red-500 text-red-400 text-[10px] font-tech font-bold uppercase px-1.5 py-0.5 rounded-[2px]">
+                      ON AIR
+                    </span>
+                    <span className="font-tech text-[11px] text-muted">SIGNAL 100% // {station.name}</span>
+                  </div>
 
-            {/* Station Live Meta Banner & Circular Logo Record Button */}
-            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 border-b border-white/10 pb-4">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-tech font-bold uppercase tracking-widest ${themeClasses.badgeBg}`}>
-                    ON AIR
-                  </span>
-                  <span className="font-tech text-xs text-muted">SIGNAL 100% // {station.name}</span>
-                </div>
+                  <h2 className="mt-1 font-syne text-2xl sm:text-[1.75rem] font-extrabold tracking-tight text-white leading-tight truncate">
+                    {parsedMeta.title || (nowPlaying ?? "Waiting for broadcast metadata...")}
+                  </h2>
 
-                {/* Track Title */}
-                <h2 className="mt-1.5 font-orbitron text-xl sm:text-2xl font-bold tracking-wide text-white truncate drop-shadow-md">
-                  {parsedMeta.title || (nowPlaying ?? "Waiting for broadcast metadata...")}
-                </h2>
+                  <p className={`font-tech text-xs sm:text-sm font-bold ${themeClasses.accentText} mt-0.5 truncate`}>
+                    {parsedMeta.artist}
+                  </p>
 
-                {/* Artist Subhead */}
-                <p className={`font-rajdhani text-sm sm:text-base font-semibold ${themeClasses.accentText} uppercase tracking-wider`}>
-                  {parsedMeta.artist}
-                </p>
-
-                {/* Stream Telemetry & Expand/Collapse Details Interaction */}
-                <div className="mt-2.5 flex flex-wrap items-center gap-2 sm:gap-3 text-xs font-tech text-muted">
-                  <span className="flex items-center gap-1">
-                    <Gauge className="h-3.5 w-3.5" style={{ color: themeClasses.hex }} />
-                    <span className="text-white/80">{station.bitrate} kbps Icecast MP3</span>
-                  </span>
-                  <span className="text-white/30">•</span>
-                  <span className="flex items-center gap-1">
-                    <Activity className="h-3.5 w-3.5 text-emerald-400" />
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-tech text-muted">
+                    <span>{station.bitrate} kbps Icecast MP3</span>
+                    <span>•</span>
                     <span>Peak: {peakDb}</span>
-                  </span>
-                  <span className="text-white/30">•</span>
-                  <span className="flex items-center gap-1">
-                    <SlidersHorizontal className="h-3.5 w-3.5" style={{ color: themeClasses.hex }} />
-                    <span className={agcEnabled ? "text-emerald-400" : "text-white/50"}>
+                    <span>•</span>
+                    <span className={agcEnabled ? "text-emerald-400" : "text-slate-500"}>
                       AGC: {agcEnabled ? `${agcGainDb >= 0 ? "+" : ""}${agcGainDb.toFixed(1)} dB` : "BYPASS"}
                     </span>
-                  </span>
 
-                  <div className="ml-auto flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -2941,14 +3013,16 @@ export function Deck() {
                         if (soundFx) playCyberSfx("click");
                       }}
                       aria-expanded={detailsExpanded}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-tech transition-colors ${
-                        detailsExpanded ? themeClasses.badgeBg : "border-white/20 bg-white/5 text-white/80 hover:bg-white/10"
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border text-[10px] font-bold transition-colors ${
+                        detailsExpanded
+                          ? themeClasses.badgeBg
+                          : "border-[#334155] bg-[#090c10] text-slate-200 hover:border-slate-400"
                       }`}
                       suppressHydrationWarning
                     >
-                      <Server className="h-3 w-3" />
+                      <Server className="h-2.5 w-2.5" />
                       <span>{detailsExpanded ? "COLLAPSE DETAILS" : "EXPAND DETAILS"}</span>
-                      {detailsExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                      {detailsExpanded ? <ChevronUp className="h-2.5 w-2.5" /> : <ChevronDown className="h-2.5 w-2.5" />}
                     </button>
 
                     <button
@@ -2958,649 +3032,692 @@ export function Deck() {
                         const url = getYouTubeSearchUrl(parsedMeta.artist, parsedMeta.title);
                         window.open(url, "_blank", "noopener,noreferrer");
                       }}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-red-500/40 bg-red-950/20 text-red-400 hover:bg-red-900/30 font-tech text-[11px] transition-colors"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border border-[#334155] bg-[#090c10] text-red-400 hover:border-red-500/60 text-[10px] font-bold transition-colors"
                       title="Search this track on YouTube"
                       suppressHydrationWarning
                     >
-                      <ExternalLink className="h-3 w-3" />
+                      <ExternalLink className="h-2.5 w-2.5" />
                       <span>YOUTUBE SEARCH</span>
                     </button>
                   </div>
                 </div>
-              </div>
 
-              {/* Master Controls: Capture Mode Toggle & Circular Record Button with OutLawZ Badge Logo */}
-              <div className="flex flex-col sm:flex-row items-center gap-4 shrink-0">
-                {/* Capture Mode Toggle: AUDIO (MP3) vs VIDEO (1080p Full HD) */}
-                <div className="flex items-center gap-1 bg-black/60 border border-white/10 p-1 rounded-xl shadow-inner font-tech" suppressHydrationWarning>
-                  <button
-                    type="button"
-                    disabled={recording}
-                    onClick={() => {
-                      setRecordMode("audio");
-                      if (soundFx) playCyberSfx("click");
-                    }}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-orbitron font-bold transition-all ${
-                      recordMode === "audio"
-                        ? `${themeClasses.accentBg} text-black shadow-[0_0_12px_rgba(255,255,255,0.15)]`
-                        : "text-muted hover:text-white hover:bg-white/5"
-                    }`}
-                    suppressHydrationWarning
-                  >
-                    <Radio className="h-3.5 w-3.5" />
-                    <span>AUDIO (MP3)</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={recording}
-                    onClick={() => {
-                      setRecordMode("video");
-                      if (soundFx) playCyberSfx("click");
-                    }}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-orbitron font-bold transition-all ${
-                      recordMode === "video"
-                        ? "bg-red-500 text-white shadow-[0_0_15px_rgba(255,42,81,0.6)]"
-                        : "text-muted hover:text-white hover:bg-white/5"
-                    }`}
-                    suppressHydrationWarning
-                  >
-                    <VideoIcon className="h-3.5 w-3.5" />
-                    <span>VIDEO (1080P)</span>
-                  </button>
-                </div>
-
-                {/* Circular Record Core Button featuring Selected OutLawZ Logo */}
-                <button
-                  type="button"
-                  onClick={() => void onRecord()}
-                  disabled={arming || (blocked && !recording)}
-                  aria-pressed={recording}
-                  className="group relative flex flex-col items-center gap-1.5 focus:outline-none disabled:opacity-50"
-                  suppressHydrationWarning
-                >
-                  <div
-                    className={`relative grid h-20 w-20 sm:h-24 sm:w-24 place-items-center rounded-full border-2 transition-transform duration-300 overflow-hidden ${
-                      recording
-                        ? "border-red-500 bg-red-950/40 shadow-[0_0_30px_rgba(255,42,81,0.8)] scale-105"
-                        : arming
-                        ? "border-amber-400 bg-amber-950/40 shadow-[0_0_20px_rgba(251,191,36,0.5)]"
-                        : `${themeClasses.accentBorder} bg-black/90 hover:scale-105 shadow-[0_0_24px_rgba(255,255,255,0.12)]`
-                    }`}
-                  >
-                    {recording && (
-                      <div className="absolute inset-0 rounded-full border-2 border-red-500/80 animate-ping opacity-75 pointer-events-none z-20" />
-                    )}
-
-                    {/* Custom or Preset OutLawZ Logo Image directly inside the Record Button */}
-                    <img
-                      src={activeLogoUrl}
-                      alt="Record Button Emblem"
-                      className={`h-full w-full rounded-full object-cover transition-transform duration-500 ${
-                        recording ? "opacity-50 animate-spin" : listening ? "animate-spin" : "group-hover:scale-105"
+                {/* Record Mode Switch + Circular Engage Core */}
+                <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
+                  <div className="flex items-center border border-[#334155] rounded-[3px] bg-black p-0.5 font-tech" suppressHydrationWarning>
+                    <button
+                      type="button"
+                      disabled={recording}
+                      onClick={() => {
+                        setRecordMode("audio");
+                        if (soundFx) playCyberSfx("click");
+                      }}
+                      className={`flex items-center gap-1 px-2.5 py-1 rounded-[2px] text-[11px] font-bold transition-colors whitespace-nowrap ${
+                        recordMode === "audio"
+                          ? "bg-[#161b24] text-white"
+                          : "text-muted hover:text-white"
                       }`}
-                      style={{ animationDuration: recording ? "6s" : "10s" }}
-                    />
-
-                    {/* Subtle inner glowing rim */}
-                    <div className="pointer-events-none absolute inset-0 rounded-full ring-1 ring-inset ring-white/20" />
-
-                    {/* Recording Stop Square / Arming Indicator Overlay */}
-                    {recording && (
-                      <div className="absolute inset-0 bg-red-950/45 flex items-center justify-center z-10">
-                        <div className="h-7 w-7 rounded-md bg-red-500 shadow-[0_0_16px_#ff2a51] animate-pulse border border-white/50" />
-                      </div>
-                    )}
-                    {arming && !recording && (
-                      <div className="absolute inset-0 bg-amber-950/50 flex items-center justify-center z-10">
-                        <div className="h-6 w-6 rounded-sm bg-amber-400 animate-spin" />
-                      </div>
-                    )}
+                      suppressHydrationWarning
+                    >
+                      <Radio className="h-3 w-3" />
+                      <span>AUDIO (MP3)</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={recording}
+                      onClick={() => {
+                        setRecordMode("video");
+                        if (soundFx) playCyberSfx("click");
+                      }}
+                      className={`flex items-center gap-1 px-2.5 py-1 rounded-[2px] text-[11px] font-bold transition-colors whitespace-nowrap ${
+                        recordMode === "video"
+                          ? "bg-red-500 text-white"
+                          : "text-muted hover:text-white"
+                      }`}
+                      suppressHydrationWarning
+                    >
+                      <VideoIcon className="h-3 w-3" />
+                      <span>VIDEO (1080P)</span>
+                    </button>
                   </div>
-                  <span
-                    className={`font-orbitron text-xs sm:text-sm font-black tracking-widest ${
-                      recording ? "text-red-400 animate-pulse" : themeClasses.accentText
-                    }`}
+
+                  <button
+                    type="button"
+                    onClick={() => void onRecord()}
+                    disabled={arming || (blocked && !recording)}
+                    aria-pressed={recording}
+                    className="group relative flex flex-col items-center gap-1 focus:outline-none disabled:opacity-50"
+                    suppressHydrationWarning
                   >
-                    {arming
-                      ? "ARMING..."
-                      : recording
-                      ? "STOP REC"
-                      : recordMode === "video"
-                      ? "REC VIDEO"
-                      : "ENGAGE RECORD"}
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            {/* Expand/Collapse Metadata & Server Node Panel */}
-            {detailsExpanded && (
-              <div className="mt-4 rounded-xl border border-white/15 bg-black/65 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 font-tech text-xs">
-                <div className="rounded-lg border border-white/10 bg-black/50 p-3">
-                  <div className="flex items-center gap-1.5 text-white/50 text-[10px] uppercase tracking-wider mb-1">
-                    <Gauge className="h-3.5 w-3.5" style={{ color: themeClasses.hex }} />
-                    <span>STREAM & CAPTURE BITRATE</span>
-                  </div>
-                  <p className="text-white font-bold">{station.bitrate} kbps Broadcast</p>
-                  <p className="text-muted text-[11px] mt-0.5">Rec Target: {activeRecordingBitrate}</p>
-                </div>
-
-                <div className="rounded-lg border border-white/10 bg-black/50 p-3">
-                  <div className="flex items-center gap-1.5 text-white/50 text-[10px] uppercase tracking-wider mb-1">
-                    <Cpu className="h-3.5 w-3.5" style={{ color: themeClasses.hex }} />
-                    <span>CODEC INFORMATION</span>
-                  </div>
-                  <p className="text-white font-bold truncate">{recordMode === "video" ? "VP9 / H.264 + Opus" : "MPEG-1 Layer 3 (MP3)"}</p>
-                  <p className="text-muted text-[11px] mt-0.5 truncate" title={activeCodecLabel}>{activeCodecLabel}</p>
-                </div>
-
-                <div className="rounded-lg border border-white/10 bg-black/50 p-3">
-                  <div className="flex items-center gap-1.5 text-white/50 text-[10px] uppercase tracking-wider mb-1">
-                    <Server className="h-3.5 w-3.5" style={{ color: themeClasses.hex }} />
-                    <span>SERVER NODE</span>
-                  </div>
-                  <p className="text-white font-bold truncate" title={serverNode.host}>{serverNode.host}</p>
-                  <p className="text-muted text-[11px] mt-0.5 truncate">
-                    {serverNode.protocol} • {serverNode.path}
-                  </p>
-                </div>
-
-                <div className="rounded-lg border border-white/10 bg-black/50 p-3">
-                  <div className="flex items-center gap-1.5 text-white/50 text-[10px] uppercase tracking-wider mb-1">
-                    <SlidersHorizontal className="h-3.5 w-3.5" style={{ color: themeClasses.hex }} />
-                    <span>DSP ENGINE & METADATA NODE</span>
-                  </div>
-                  <p className="text-white font-bold">
-                    {new Intl.NumberFormat("en-US").format(sampleRate)} Hz • AGC {agcEnabled ? agcMode.toUpperCase() : "OFF"}
-                  </p>
-                  <p className="text-muted text-[11px] mt-0.5 truncate" title={statusNode.host}>
-                    ICY Node: {statusNode.host}
-                  </p>
+                    <div
+                      className={`relative grid h-16 w-16 place-items-center rounded-full border-2 transition-transform duration-200 overflow-hidden ${
+                        recording
+                          ? "border-red-500 bg-red-950/50 shadow-[0_0_20px_rgba(239,68,68,0.65)] scale-105"
+                          : arming
+                          ? "border-amber-400 bg-amber-950/40"
+                          : "border-red-500 bg-red-500/10 hover:scale-105"
+                      }`}
+                    >
+                      {recording && (
+                        <div className="absolute inset-0 rounded-full border-2 border-red-500/80 animate-ping opacity-75 pointer-events-none z-20" />
+                      )}
+                      <img
+                        src={activeLogoUrl}
+                        alt="Record Button Emblem"
+                        className={`h-full w-full rounded-full object-cover transition-transform duration-500 ${
+                          recording ? "opacity-50 animate-spin" : listening ? "animate-spin" : "group-hover:scale-105"
+                        }`}
+                        style={{ animationDuration: recording ? "6s" : "10s" }}
+                      />
+                      {recording && (
+                        <div className="absolute inset-0 bg-red-950/50 flex items-center justify-center z-10">
+                          <div className="h-5 w-5 rounded-[2px] bg-red-500 shadow-[0_0_12px_#ef4444] border border-white/60" />
+                        </div>
+                      )}
+                      {arming && !recording && (
+                        <div className="absolute inset-0 bg-amber-950/50 flex items-center justify-center z-10">
+                          <div className="h-5 w-5 rounded-sm bg-amber-400 animate-spin" />
+                        </div>
+                      )}
+                    </div>
+                    <span className={`font-tech text-[10px] font-bold tracking-wider uppercase ${recording ? "text-red-400" : "text-red-400"}`}>
+                      {arming ? "ARMING" : recording ? "STOP REC" : recordMode === "video" ? "REC VIDEO" : "ENGAGE"}
+                    </span>
+                  </button>
                 </div>
               </div>
-            )}
 
-            {/* Digital Timer Display, Duration Counter & Recording Status Section */}
-            <div
-              className={`mt-4 rounded-xl border p-3.5 grid grid-cols-2 lg:grid-cols-5 gap-3 items-center font-tech transition-colors ${
-                recording
-                  ? "border-red-500/60 bg-red-950/25 shadow-[0_0_20px_rgba(255,42,81,0.18)]"
-                  : "border-white/10 bg-black/55"
-              }`}
-              suppressHydrationWarning
-            >
-              {/* Digital Recording Timer */}
-              <div className="col-span-2 lg:col-span-1 flex items-center gap-3 border-b lg:border-b-0 lg:border-r border-white/10 pb-2 lg:pb-0 lg:pr-3">
-                <div
-                  className={`h-3 w-3 rounded-full shrink-0 ${
-                    recording ? "bg-red-500 shadow-[0_0_10px_#ff2a51] animate-ping" : "bg-white/20"
-                  }`}
-                />
-                <div>
-                  <div className="text-[10px] uppercase tracking-widest text-muted flex items-center gap-1">
-                    <Timer className="h-3 w-3" style={{ color: recording ? "#ff2a51" : themeClasses.hex }} />
+              {/* Expandable Metadata & Server Node Panel */}
+              {detailsExpanded && (
+                <div className="rounded-[3px] border border-[#334155] bg-[#090c10] p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 font-tech text-xs">
+                  <div className="rounded-[2px] border border-[#334155] bg-[#11141a] p-2.5">
+                    <div className="flex items-center gap-1.5 text-muted text-[10px] uppercase tracking-wider mb-1">
+                      <Gauge className="h-3 w-3" style={{ color: themeClasses.hex }} />
+                      <span>STREAM & CAPTURE BITRATE</span>
+                    </div>
+                    <p className="text-white font-bold">{station.bitrate} kbps Broadcast</p>
+                    <p className="text-muted text-[11px] mt-0.5">Rec Target: {activeRecordingBitrate}</p>
+                  </div>
+
+                  <div className="rounded-[2px] border border-[#334155] bg-[#11141a] p-2.5">
+                    <div className="flex items-center gap-1.5 text-muted text-[10px] uppercase tracking-wider mb-1">
+                      <Cpu className="h-3 w-3" style={{ color: themeClasses.hex }} />
+                      <span>CODEC INFORMATION</span>
+                    </div>
+                    <p className="text-white font-bold truncate">{recordMode === "video" ? "VP9 / H.264 + Opus" : "MPEG-1 Layer 3 (MP3)"}</p>
+                    <p className="text-muted text-[11px] mt-0.5 truncate" title={activeCodecLabel}>{activeCodecLabel}</p>
+                  </div>
+
+                  <div className="rounded-[2px] border border-[#334155] bg-[#11141a] p-2.5">
+                    <div className="flex items-center gap-1.5 text-muted text-[10px] uppercase tracking-wider mb-1">
+                      <Server className="h-3 w-3" style={{ color: themeClasses.hex }} />
+                      <span>SERVER NODE</span>
+                    </div>
+                    <p className="text-white font-bold truncate" title={serverNode.host}>{serverNode.host}</p>
+                    <p className="text-muted text-[11px] mt-0.5 truncate">
+                      {serverNode.protocol} • {serverNode.path}
+                    </p>
+                  </div>
+
+                  <div className="rounded-[2px] border border-[#334155] bg-[#11141a] p-2.5">
+                    <div className="flex items-center gap-1.5 text-muted text-[10px] uppercase tracking-wider mb-1">
+                      <SlidersHorizontal className="h-3 w-3" style={{ color: themeClasses.hex }} />
+                      <span>DSP ENGINE & METADATA NODE</span>
+                    </div>
+                    <p className="text-white font-bold">
+                      {new Intl.NumberFormat("en-US").format(sampleRate)} Hz • AGC {agcEnabled ? agcMode.toUpperCase() : "OFF"}
+                    </p>
+                    <p className="text-muted text-[11px] mt-0.5 truncate" title={statusNode.host}>
+                      ICY Node: {statusNode.host}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Digital Metrics Row */}
+              <div
+                className={`rounded-[3px] border px-3 py-1.5 grid grid-cols-2 lg:grid-cols-[140px_repeat(4,1fr)] gap-2 items-center font-tech ${
+                  recording ? "border-red-500/70 bg-red-950/20" : "border-[#334155] bg-[#090c10]"
+                }`}
+                suppressHydrationWarning
+              >
+                <div className="border-r border-white/5 pr-2">
+                  <div className="text-[10px] uppercase tracking-wider text-muted flex items-center gap-1">
+                    <Timer className="h-3 w-3 text-red-400" />
                     <span>DIGITAL REC TIMER</span>
                   </div>
-                  <div
-                    className={`font-orbitron text-xl sm:text-2xl font-black tracking-wider tabular-nums ${
-                      recording ? "text-red-400" : "text-white/90"
-                    }`}
-                  >
+                  <div className="font-mono text-lg font-bold text-red-400 tabular-nums leading-tight">
                     {formatDuration(elapsed)}
                   </div>
                 </div>
-              </div>
 
-              {/* Stream Duration Counter */}
-              <div className="px-1">
-                <div className="text-[10px] uppercase tracking-widest text-muted">STREAM RECORDED</div>
-                <div className="font-mono text-sm sm:text-base font-bold text-white tabular-nums mt-0.5">
-                  {formatDuration(displayDurationMs)}
+                <div className="border-r border-white/5 pr-2">
+                  <div className="text-[10px] uppercase tracking-wider text-muted">STREAM RECORDED</div>
+                  <div className="font-mono text-base font-bold text-white tabular-nums leading-tight">
+                    {formatDuration(displayDurationMs)}
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    {recording ? "CAPTURING LIVE" : lastSessionDurationMs > 0 ? "LAST SESSION" : "STANDBY"}
+                  </div>
                 </div>
-                <div className="text-[10px] text-white/40">
-                  {recording ? "CAPTURING LIVE" : lastSessionDurationMs > 0 ? "LAST SESSION" : "STANDBY"}
-                </div>
-              </div>
 
-              {/* Recording Bitrate */}
-              <div className="px-1">
-                <div className="text-[10px] uppercase tracking-widest text-muted">RECORDING BITRATE</div>
-                <div className={`text-sm font-bold mt-0.5 ${themeClasses.accentText}`}>{activeRecordingBitrate}</div>
-                <div className="text-[10px] text-white/40 uppercase">{recordMode} MODE</div>
-              </div>
-
-              {/* Captured File Size */}
-              <div className="px-1">
-                <div className="text-[10px] uppercase tracking-widest text-muted flex items-center gap-1">
-                  <HardDrive className="h-3 w-3" />
-                  <span>CAPTURED SIZE</span>
+                <div className="border-r border-white/5 pr-2">
+                  <div className="text-[10px] uppercase tracking-wider text-muted">RECORDING BITRATE</div>
+                  <div className={`text-sm font-bold leading-tight ${themeClasses.accentText}`}>{activeRecordingBitrate}</div>
+                  <div className="text-[10px] text-slate-500 uppercase">{recordMode} MODE</div>
                 </div>
-                <div className="font-mono text-sm sm:text-base font-bold text-white tabular-nums mt-0.5">
-                  {formatBytes(bytes)}
-                </div>
-                <div className="text-[10px] text-white/40">{saveDirect ? "DIRECT DISK" : "MEMORY BUFFER"}</div>
-              </div>
 
-              {/* Estimated Time Remaining */}
-              <div className="px-1">
-                <div className="text-[10px] uppercase tracking-widest text-muted">EST. TIME REMAINING</div>
-                <div className="font-mono text-sm sm:text-base font-bold text-white tabular-nums mt-0.5">
-                  {remaining !== null ? formatDuration(remaining) : "UNLIMITED"}
+                <div className="border-r border-white/5 pr-2">
+                  <div className="text-[10px] uppercase tracking-wider text-muted flex items-center gap-1">
+                    <HardDrive className="h-3 w-3" />
+                    <span>CAPTURED SIZE</span>
+                  </div>
+                  <div className="font-mono text-base font-bold text-white tabular-nums leading-tight">
+                    {formatBytes(bytes)}
+                  </div>
+                  <div className="text-[10px] text-slate-500">{saveDirect ? "DIRECT DISK" : "MEMORY BUFFER"}</div>
                 </div>
-                <div className="text-[10px] text-white/40">
-                  {limit.ms ? `LIMIT: ${limit.label.toUpperCase()}` : "MANUAL STOP"}
-                </div>
-              </div>
-            </div>
 
-            {/* Active Automation Status Pills (Scheduler / Auto-Split / Attached Drive) */}
-            {(scheduleEnabled || autoSplitTracks || driveFolderName) && (
-              <div className="mt-3 flex flex-wrap items-center gap-2 font-tech text-[11px]">
-                {scheduleEnabled && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-emerald-500/40 bg-emerald-950/30 text-emerald-300">
-                    <CalendarClock className="h-3 w-3" />
-                    <span>SCHED: {scheduleStart}–{scheduleStop} ({scheduleFormat.toUpperCase()})</span>
-                  </span>
-                )}
-                {autoSplitTracks && (
-                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border ${themeClasses.badgeBg}`}>
-                    <Scissors className="h-3 w-3" />
-                    <span>AUTO-SPLIT: {autoSaveTarget.toUpperCase()} ({autoSavedCount} SAVED)</span>
-                  </span>
-                )}
-                {driveFolderName && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-cyan-500/40 bg-cyan-950/30 text-cyan-300">
-                    <FolderOpen className="h-3 w-3" />
-                    <span>DRIVE: {driveFolderName}</span>
-                  </span>
-                )}
-              </div>
-            )}
-
-            {/* Side-by-Side Broadcast Stage + Live Stream Telemetry & Running Logs Console */}
-            <div className="mt-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-              {/* 1920x1080 Responsive 16:9 Full HD D3 Canvas Stage with Cyber Scanlines */}
-              <div className="lg:col-span-8 rounded-xl border border-white/10 bg-black/90 p-2 sm:p-3 relative overflow-hidden flex flex-col justify-between">
                 <div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2 px-1">
-                    <div className="flex items-center gap-2 font-tech text-xs text-muted">
-                      <Activity className={`h-3.5 w-3.5 ${themeClasses.accentText}`} />
-                      <span className="tracking-wider uppercase">16:9 FULL HD D3 STUDIO STAGE</span>
-                      <span className="text-white/30 hidden sm:inline">•</span>
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold" style={{ color: kickPulse > 0.35 ? themeClasses.hex : undefined }}>
-                        <span
-                          className="h-2 w-2 rounded-full transition-transform duration-75"
-                          style={{
-                            backgroundColor: kickPulse > 0.25 ? themeClasses.hex : "rgba(255,255,255,0.25)",
-                            transform: `scale(${(1 + kickPulse * 0.55).toFixed(2)})`,
-                            boxShadow: kickPulse > 0.25 ? `0 0 ${Math.round(6 + kickPulse * 12)}px ${themeClasses.hex}` : "none",
-                          }}
-                        />
-                        <span>
-                          {detectedBpm
-                            ? `${detectedBpm} BPM (${Math.round(bpmConfidence * 100)}%)`
-                            : listening
-                            ? "TRACKING BPM..."
-                            : "BPM KICK SYNC"}
-                        </span>
-                      </span>
-                      {artworkLoading && (
-                        <span className="text-cyan text-[11px] animate-pulse hidden sm:inline">// FETCHING ARTWORK...</span>
-                      )}
-                    </div>
+                  <div className="text-[10px] uppercase tracking-wider text-muted">EST. TIME REMAINING</div>
+                  <div className="font-mono text-base font-bold text-white tabular-nums leading-tight">
+                    {remaining !== null ? formatDuration(remaining) : "UNLIMITED"}
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    {limit.ms ? `LIMIT: ${limit.label.toUpperCase()}` : "MANUAL STOP"}
+                  </div>
+                </div>
+              </div>
 
-                    {/* Visualizer Mode Switcher & Toggle Visualizer Button */}
-                    <div className="flex flex-wrap items-center gap-1.5 font-tech text-[11px]" suppressHydrationWarning>
+              {/* Active Automation Status Strip */}
+              {(scheduleEnabled || autoSplitTracks || driveFolderName) && (
+                <div className="flex flex-wrap items-center gap-3 px-1 font-tech text-[11px] text-muted">
+                  {scheduleEnabled && (
+                    <span className="inline-flex items-center gap-1 text-emerald-400">
+                      <CalendarClock className="h-3 w-3" />
+                      <span>SCHED: {scheduleStart}–{scheduleStop} ({scheduleFormat.toUpperCase()})</span>
+                    </span>
+                  )}
+                  {autoSplitTracks && (
+                    <span className={`inline-flex items-center gap-1 ${themeClasses.accentText}`}>
+                      <Scissors className="h-3 w-3" />
+                      <span>AUTO-SPLIT: {autoSaveTarget.toUpperCase()} ({autoSavedCount} SAVED)</span>
+                    </span>
+                  )}
+                  {driveFolderName && (
+                    <span className="inline-flex items-center gap-1 text-cyan-400">
+                      <FolderOpen className="h-3 w-3" />
+                      <span>DRIVE: {driveFolderName}</span>
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* CANVAS STAGE CONTAINER */}
+              <div className="rounded-[3px] border border-[#334155] bg-[#040507] flex flex-col overflow-hidden flex-1">
+                {/* Canvas HUD Header + Visualizer Mode Switcher */}
+                <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 bg-black/50 border-b border-white/5 font-tech text-[10px]">
+                  <div className="flex items-center gap-2 text-muted">
+                    <Activity className={`h-3 w-3 ${themeClasses.accentText}`} />
+                    <span className="uppercase tracking-wider">16:9 FULL HD D3 STUDIO STAGE</span>
+                    <span className="text-slate-600">//</span>
+                    <span className="inline-flex items-center gap-1.5 font-bold" style={{ color: kickPulse > 0.35 ? themeClasses.hex : undefined }}>
+                      <span
+                        className="h-1.5 w-1.5 rounded-full transition-transform duration-75"
+                        style={{
+                          backgroundColor: kickPulse > 0.25 ? themeClasses.hex : "rgba(255,255,255,0.25)",
+                          transform: `scale(${(1 + kickPulse * 0.55).toFixed(2)})`,
+                          boxShadow: kickPulse > 0.25 ? `0 0 ${Math.round(6 + kickPulse * 12)}px ${themeClasses.hex}` : "none",
+                        }}
+                      />
+                      <span>
+                        {detectedBpm
+                          ? `${detectedBpm} BPM (${Math.round(bpmConfidence * 100)}%)`
+                          : listening
+                          ? "TRACKING BPM..."
+                          : "BPM KICK SYNC"}
+                      </span>
+                    </span>
+                    {artworkLoading && (
+                      <span className="text-cyan-400 animate-pulse hidden sm:inline">// FETCHING ARTWORK...</span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1" suppressHydrationWarning>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVisualizerEnabled((prev) => {
+                          const next = !prev;
+                          appendLog(`D3_VISUALIZER: ${next ? "DYNAMIC MODE" : "STATIC LAYOUT"}`);
+                          return next;
+                        });
+                        if (soundFx) playCyberSfx("click");
+                      }}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border font-bold transition-colors whitespace-nowrap ${
+                        visualizerEnabled
+                          ? "border-emerald-500/60 bg-emerald-950/30 text-emerald-300"
+                          : "border-[#334155] bg-[#0c0f14] text-muted"
+                      }`}
+                      suppressHydrationWarning
+                    >
+                      {visualizerEnabled ? <Eye className="h-2.5 w-2.5" /> : <EyeOff className="h-2.5 w-2.5" />}
+                      <span>VIZ</span>
+                    </button>
+
+                    {(
+                      [
+                        { id: "spectrum", label: "SPECTRUM" },
+                        { id: "oscilloscope", label: "LASER WAVE" },
+                        { id: "reactor", label: "REACTOR RADAR" },
+                        { id: "retro-leds", label: "RETRO LEDS" },
+                        { id: "horizon-bars", label: "HORIZON BARS" },
+                        { id: "disco-tunnel", label: "3D TUNNEL" },
+                        { id: "neon-mandala", label: "NEON MANDALA" },
+                        { id: "vinyl-orbit", label: "VINYL ORBIT" },
+                        { id: "particle-fft", label: "PARTICLE FFT" },
+                      ] as const
+                    ).map((mode) => (
                       <button
+                        key={mode.id}
                         type="button"
                         onClick={() => {
-                          setVisualizerEnabled((prev) => {
-                            const next = !prev;
-                            appendLog(`D3_VISUALIZER: ${next ? "DYNAMIC MODE" : "STATIC LAYOUT"}`);
-                            return next;
-                          });
+                          setVizMode(mode.id);
+                          if (!visualizerEnabled) setVisualizerEnabled(true);
                           if (soundFx) playCyberSfx("click");
                         }}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded border font-bold transition-colors ${
-                          visualizerEnabled
-                            ? "border-emerald-500/50 bg-emerald-950/30 text-emerald-300"
-                            : "border-amber-500/40 bg-amber-950/20 text-amber-300"
+                        className={`px-1.5 py-0.5 rounded-[2px] border transition-colors whitespace-nowrap ${
+                          vizMode === mode.id && visualizerEnabled
+                            ? themeClasses.badgeBg
+                            : "border-[#334155] bg-[#0c0f14] text-muted hover:text-white"
                         }`}
                         suppressHydrationWarning
                       >
-                        {visualizerEnabled ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
-                        <span>Toggle Visualizer</span>
+                        {mode.label}
                       </button>
+                    ))}
+                  </div>
+                </div>
 
-                      {(
-                        [
-                          { id: "spectrum", label: "SPECTRUM" },
-                          { id: "oscilloscope", label: "LASER WAVE" },
-                          { id: "reactor", label: "REACTOR RADAR" },
-                          { id: "retro-leds", label: "RETRO LEDS" },
-                          { id: "horizon-bars", label: "HORIZON BARS" },
-                          { id: "disco-tunnel", label: "3D TUNNEL" },
-                          { id: "neon-mandala", label: "NEON MANDALA" },
-                          { id: "vinyl-orbit", label: "VINYL ORBIT" },
-                          { id: "particle-fft", label: "PARTICLE FFT" },
-                        ] as const
-                      ).map((mode) => (
+                {/* INTERACTIVE STUDIO LIGHTING CONTROLLER PANEL */}
+                <div
+                  aria-label="Studio Lighting Controller"
+                  className="px-2.5 py-1.5 bg-[#090c10] border-b border-[#334155] flex flex-wrap items-center justify-between gap-2.5 font-tech text-[10px]"
+                  suppressHydrationWarning
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !musicLightsEnabled;
+                        setMusicLightsEnabled(next);
+                        setLightingConfig((prev) => ({ ...prev, enabled: next }));
+                        if (soundFx) playCyberSfx("click");
+                      }}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border font-bold transition-colors whitespace-nowrap ${
+                        musicLightsEnabled
+                          ? themeClasses.badgeBg
+                          : "border-[#334155] bg-[#0c0f14] text-muted hover:text-white"
+                      }`}
+                      suppressHydrationWarning
+                    >
+                      <Sparkles className="h-2.5 w-2.5" />
+                      <span>LIGHTS {musicLightsEnabled ? "ON" : "OFF"}</span>
+                    </button>
+
+                    <span className="text-slate-600 hidden sm:inline">|</span>
+
+                    {(Object.keys(LIGHTING_PRESET_INFO) as LightingPreset[]).map((presetKey) => {
+                      const info = LIGHTING_PRESET_INFO[presetKey];
+                      const active = lightingConfig.preset === presetKey;
+                      return (
                         <button
-                          key={mode.id}
+                          key={presetKey}
                           type="button"
                           onClick={() => {
-                            setVizMode(mode.id);
-                            if (!visualizerEnabled) setVisualizerEnabled(true);
+                            setLightingConfig((prev) => ({ ...prev, preset: presetKey, enabled: true }));
+                            setMusicLightsEnabled(true);
                             if (soundFx) playCyberSfx("click");
                           }}
-                          className={`px-2 py-0.5 rounded border transition-colors ${
-                            vizMode === mode.id && visualizerEnabled
-                              ? themeClasses.badgeBg
-                              : "border-white/10 text-muted hover:text-fg"
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] border transition-colors whitespace-nowrap ${
+                            active
+                              ? "border-white/70 bg-white/10 text-white font-bold"
+                              : "border-[#334155] bg-[#0c0f14] text-muted hover:text-white"
                           }`}
                           suppressHydrationWarning
                         >
-                          {mode.label}
+                          <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ backgroundColor: info.swatch }} />
+                          <span>{info.label}</span>
                         </button>
-                      ))}
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMusicLightsEnabled((prev) => !prev);
-                          if (soundFx) playCyberSfx("click");
-                        }}
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border transition-colors ${
-                          musicLightsEnabled
-                            ? "border-amber-400/60 bg-amber-950/30 text-amber-300"
-                            : "border-white/10 text-muted hover:text-fg"
-                        }`}
-                        suppressHydrationWarning
-                      >
-                        <Sparkles className="h-3 w-3" />
-                        <span>LIGHTS {musicLightsEnabled ? "ON" : "OFF"}</span>
-                      </button>
-                    </div>
+                      );
+                    })}
                   </div>
 
-                  {/* Modern Studio Anodized RGB Diffuser Light Bar */}
-                  {musicLightsEnabled && (
-                    <div
-                      aria-label="Modern Studio RGB Light Bar"
-                      className="mb-2.5 px-3 py-2 rounded-xl bg-[#07090f]/95 border border-white/15 backdrop-blur-md flex items-center gap-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_6px_18px_rgba(0,0,0,0.45)]"
-                      suppressHydrationWarning
-                    >
-                      {Array.from({ length: 24 }).map((_, idx) => {
-                        const hue = Math.round((idx / 24) * 300 + (listening && detectedBpm ? beatPhase * 45 : 0)) % 360;
-                        const bandEnergy = idx < 8 ? bassLevel : idx < 16 ? midLevel : trebleLevel;
-                        const sweepPos = listening && detectedBpm ? (beatPhase * 24) % 24 : ((idx * 13) % 240) / 10;
-                        const sweepDist = Math.abs(idx - sweepPos);
-                        const sweepBoost = Math.max(0, 1 - sweepDist / 4.5) * 0.25;
-                        const kickedEnergy = Math.min(1, bandEnergy * 0.65 + kickPulse * 0.45 + sweepBoost);
-                        const isLiveBar = listening || recording;
-                        const idleWave = 0.28 + 0.14 * Math.sin(idx * 0.6);
-                        const alpha = Number((isLiveBar ? 0.34 + kickedEnergy * 0.66 : idleWave).toFixed(2));
-                        const scaleY = Number((0.86 + kickedEnergy * 0.3).toFixed(2));
-                        const glowSpread = isLiveBar ? Math.round(6 + kickedEnergy * 16) : 4;
-                        const lightness = isLiveBar ? 58 + Math.round(kickedEnergy * 16) : 54;
-                        const color = `hsl(${hue}, 96%, ${lightness}%)`;
-                        return (
-                          <div
-                            key={idx}
-                            className="flex-1 h-2 sm:h-2.5 rounded-full relative overflow-hidden border border-white/15 transition-all duration-75"
-                            suppressHydrationWarning
-                            style={{
-                              backgroundColor: color,
-                              opacity: alpha,
-                              transform: `scaleY(${scaleY})`,
-                              boxShadow: `0 0 ${glowSpread}px ${color}`,
-                            }}
-                          >
-                            <span
-                              aria-hidden="true"
-                              className="pointer-events-none absolute inset-x-0.5 top-0.5 h-[2px] rounded-full bg-white/55"
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="flex items-center gap-1.5 text-muted">
+                      <span>INTENSITY</span>
+                      <input
+                        type="range"
+                        min="0.1"
+                        max="1"
+                        step="0.05"
+                        value={lightingConfig.intensity}
+                        onChange={(e) =>
+                          setLightingConfig((prev) => ({ ...prev, intensity: parseFloat(e.target.value) }))
+                        }
+                        className={`h-1 w-16 cursor-pointer ${themeClasses.sliderClass}`}
+                        style={{ accentColor: themeClasses.hex }}
+                        aria-label="Studio Light Intensity"
+                        suppressHydrationWarning
+                      />
+                      <span className="text-white tabular-nums w-7 text-right">
+                        {Math.round(lightingConfig.intensity * 100)}%
+                      </span>
+                    </label>
 
-                  {/* Master 1920x1080 Canvas with CSS Scanline Overlay */}
-                  <div className="relative rounded-lg overflow-hidden border border-white/10 shadow-2xl">
-                    <canvas
-                      ref={canvasRef}
-                      width={1920}
-                      height={1080}
-                      className="w-full aspect-video block bg-[#06080d] object-contain"
-                    />
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 opacity-25"
-                      style={{
-                        backgroundImage:
-                          "repeating-linear-gradient(0deg, rgba(0,0,0,0.65) 0px, rgba(0,0,0,0.65) 1px, transparent 1px, transparent 4px)",
-                      }}
-                    />
+                    <label className="flex items-center gap-1.5 text-muted">
+                      <span>CYBER GLOW</span>
+                      <input
+                        type="range"
+                        min="0"
+                        max="1"
+                        step="0.05"
+                        value={lightingConfig.cyberGlow}
+                        onChange={(e) =>
+                          setLightingConfig((prev) => ({ ...prev, cyberGlow: parseFloat(e.target.value) }))
+                        }
+                        className={`h-1 w-16 cursor-pointer ${themeClasses.sliderClass}`}
+                        style={{ accentColor: themeClasses.hex }}
+                        aria-label="Cyberpunk Glow"
+                        suppressHydrationWarning
+                      />
+                      <span className="text-white tabular-nums w-7 text-right">
+                        {Math.round(lightingConfig.cyberGlow * 100)}%
+                      </span>
+                    </label>
                   </div>
                 </div>
 
-                {/* Quick Audio Telemetry Meters Bar */}
-                <div className="mt-2.5 pt-2 border-t border-white/10 grid grid-cols-3 gap-3 font-tech text-[11px] text-muted">
-                  <div>
-                    <div className="flex justify-between mb-1">
-                      <span>SUB-BASS</span>
-                      <span className="text-white/80 tabular-nums">{Math.round(bassLevel * 100)}%</span>
-                    </div>
-                    <div className="h-1.5 w-full bg-white/10 rounded overflow-hidden">
+                {/* MODERN STUDIO LED / RGB DIFFUSER LIGHT RAIL */}
+                {musicLightsEnabled && (
+                  <div
+                    aria-label="Modern Studio RGB Light Bar"
+                    className="px-2.5 py-1.5 bg-black border-b border-white/5 flex items-center gap-1"
+                    suppressHydrationWarning
+                  >
+                    {Array.from({ length: 24 }).map((_, idx) => {
+                      const bandEnergy = idx < 8 ? bassLevel : idx < 16 ? midLevel : trebleLevel;
+                      const sweepPos = listening && detectedBpm ? (beatPhase * 24) % 24 : ((idx * 13) % 240) / 10;
+                      const sweepDist = Math.abs(idx - sweepPos);
+                      const sweepBoost = Math.max(0, 1 - sweepDist / 4.5) * 0.25;
+                      const kickedEnergy = Math.min(1, bandEnergy * 0.65 + kickPulse * 0.45 + sweepBoost);
+                      const isLiveBar = listening || recording;
+                      const idleWave = 0.28 + 0.14 * Math.sin(idx * 0.6);
+                      const rawAlpha = isLiveBar ? 0.34 + kickedEnergy * 0.66 : idleWave;
+                      const alpha = Number(
+                        Math.max(0.1, Math.min(1, rawAlpha * (0.28 + lightingConfig.intensity * 0.85))).toFixed(2),
+                      );
+                      const scaleY = Number((0.86 + kickedEnergy * 0.28).toFixed(2));
+                      const glowSpread = Math.round(
+                        lightingConfig.cyberGlow * (isLiveBar ? 6 + kickedEnergy * 18 : 6),
+                      );
+                      const lightness = isLiveBar ? 56 + Math.round(kickedEnergy * 14) : 54;
+                      const phaseShift = listening && detectedBpm ? Math.round(beatPhase * 45) : 0;
+                      const color = resolveLightingBarColor(
+                        lightingConfig.preset,
+                        idx,
+                        24,
+                        phaseShift,
+                        lightness,
+                      );
+                      return (
+                        <div
+                          key={idx}
+                          className="flex-1 h-1.5 rounded-[1px] relative overflow-hidden transition-all duration-75"
+                          suppressHydrationWarning
+                          style={{
+                            backgroundColor: color,
+                            opacity: alpha,
+                            transform: `scaleY(${scaleY})`,
+                            boxShadow: glowSpread > 0 ? `0 0 ${glowSpread}px ${color}` : "none",
+                          }}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-x-0.5 top-0 h-[1px] bg-white/55"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Master 1920x1080 Canvas with CSS Scanline Overlay */}
+                <div className="relative flex-1 bg-[#040507]">
+                  <canvas
+                    ref={canvasRef}
+                    width={1920}
+                    height={1080}
+                    className="w-full aspect-video block bg-[#040507] object-contain"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 opacity-20"
+                    style={{
+                      backgroundImage:
+                        "repeating-linear-gradient(0deg, rgba(0,0,0,0.65) 0px, rgba(0,0,0,0.65) 1px, transparent 1px, transparent 4px)",
+                    }}
+                  />
+                </div>
+
+                {/* Canvas Footer EQ Meters */}
+                <div className="grid grid-cols-3 gap-3 px-3 py-1.5 bg-[#090c10] border-t border-[#334155] font-tech text-[10px] text-muted">
+                  <div className="flex items-center gap-2">
+                    <span className="shrink-0">SUB-BASS</span>
+                    <div className="h-1 flex-1 bg-slate-800 rounded-[2px] overflow-hidden">
                       <div
                         className={`h-full ${themeClasses.accentBg} transition-all duration-75`}
                         style={{ width: `${Math.round(bassLevel * 100)}%` }}
                       />
                     </div>
+                    <span className="text-white tabular-nums w-7 text-right">{Math.round(bassLevel * 100)}%</span>
                   </div>
-                  <div>
-                    <div className="flex justify-between mb-1">
-                      <span>MIDRANGE</span>
-                      <span className="text-white/80 tabular-nums">{Math.round(midLevel * 100)}%</span>
-                    </div>
-                    <div className="h-1.5 w-full bg-white/10 rounded overflow-hidden">
+                  <div className="flex items-center gap-2">
+                    <span className="shrink-0">MIDRANGE</span>
+                    <div className="h-1 flex-1 bg-slate-800 rounded-[2px] overflow-hidden">
                       <div
                         className={`h-full ${themeClasses.accentBg} transition-all duration-75`}
                         style={{ width: `${Math.round(midLevel * 100)}%` }}
                       />
                     </div>
+                    <span className="text-white tabular-nums w-7 text-right">{Math.round(midLevel * 100)}%</span>
                   </div>
-                  <div>
-                    <div className="flex justify-between mb-1">
-                      <span>HIGHS / AIR</span>
-                      <span className="text-white/80 tabular-nums">{Math.round(trebleLevel * 100)}%</span>
-                    </div>
-                    <div className="h-1.5 w-full bg-white/10 rounded overflow-hidden">
+                  <div className="flex items-center gap-2">
+                    <span className="shrink-0">HIGHS / AIR</span>
+                    <div className="h-1 flex-1 bg-slate-800 rounded-[2px] overflow-hidden">
                       <div
                         className={`h-full ${themeClasses.accentBg} transition-all duration-75`}
                         style={{ width: `${Math.round(trebleLevel * 100)}%` }}
                       />
                     </div>
+                    <span className="text-white tabular-nums w-7 text-right">{Math.round(trebleLevel * 100)}%</span>
                   </div>
                 </div>
               </div>
+            </section>
 
-              {/* Side Broadcast Console: STREAM TELEMETRY & RUNNING LOGS */}
-              <aside
-                aria-label="Stream Telemetry and Running Logs"
-                className={`lg:col-span-4 rounded-xl border p-3.5 backdrop-blur-md ${themeClasses.subPanelBg} font-tech text-xs flex flex-col justify-between gap-3`}
-                suppressHydrationWarning
-              >
-                <div className="flex flex-col gap-3 min-h-0 flex-1">
-                  {/* Console Header */}
-                  <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                    <div className="flex items-center gap-2 text-white">
-                      <TerminalIcon className={`h-4 w-4 ${themeClasses.accentText}`} />
-                      <span className="font-orbitron text-[11px] font-bold tracking-wider uppercase">
-                        STREAM TELEMETRY & LOGS
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-emerald-400 flex items-center gap-1.5 font-bold">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-ping" />
-                      {listening ? "LIVE ON AIR" : "STANDBY"}
-                    </span>
-                  </div>
-
-                  {/* Active Track Card with Live Cover Art */}
-                  <div className="flex items-center gap-3 rounded-lg border border-white/10 bg-black/65 p-2.5">
-                    <img
-                      src={customArtworkUrl || autoArtworkUrl || activeLogoUrl}
-                      alt={parsedMeta.title}
-                      className="h-12 w-12 rounded-lg object-cover border border-white/15 shrink-0 bg-black"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[10px] uppercase tracking-widest text-white/50">NOW BROADCASTING</p>
-                      <p className="font-orbitron text-xs font-bold text-white truncate">
-                        {parsedMeta.title || station.name}
-                      </p>
-                      <p className={`text-[11px] font-semibold truncate ${themeClasses.accentText}`}>
-                        {parsedMeta.artist}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Live Broadcast KPI Grid */}
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div className="rounded-lg border border-white/10 bg-black/55 px-2.5 py-2">
-                      <span className="block text-[9px] text-white/45 uppercase">DETECTED BPM</span>
-                      <span className="font-orbitron font-bold text-white">
-                        {detectedBpm ? `${detectedBpm} BPM` : listening ? "SYNCING..." : "—"}
-                      </span>
-                    </div>
-                    <div className="rounded-lg border border-white/10 bg-black/55 px-2.5 py-2">
-                      <span className="block text-[9px] text-white/45 uppercase">SIGNAL PEAK</span>
-                      <span className="font-mono font-bold text-emerald-400">{peakDb}</span>
-                    </div>
-                    <div className="rounded-lg border border-white/10 bg-black/55 px-2.5 py-2">
-                      <span className="block text-[9px] text-white/45 uppercase">AGC TRIM</span>
-                      <span className="font-mono font-bold text-white/90">
-                        {agcEnabled ? `${agcGainDb >= 0 ? "+" : ""}${agcGainDb.toFixed(1)} dB` : "BYPASS"}
-                      </span>
-                    </div>
-                    <div className="rounded-lg border border-white/10 bg-black/55 px-2.5 py-2">
-                      <span className="block text-[9px] text-white/45 uppercase">SAMPLE RATE</span>
-                      <span className="font-mono font-bold text-white/90">{(sampleRate / 1000).toFixed(1)} kHz</span>
-                    </div>
-                  </div>
-
-                  {/* Announced Tracks Feed */}
-                  <div className="bg-black/60 rounded-lg border border-white/10 p-2.5 flex-1 min-h-[110px] flex flex-col">
-                    <div className="flex items-center justify-between mb-1.5">
-                      <p className="text-[10px] text-white/50 uppercase tracking-wider">Announced Tracks in Feed</p>
-                      <span className="text-[10px] text-white/40 font-mono">{trackLog.length}</span>
-                    </div>
-                    {trackLog.length === 0 ? (
-                      <p className="text-white/40 italic text-[11px] my-auto">Waiting for icecast metadata changes...</p>
-                    ) : (
-                      <ul className="space-y-1.5 overflow-y-auto max-h-36 pr-1">
-                        {[...trackLog].reverse().map((tr, idx) => (
-                          <li key={idx} className="flex items-center justify-between text-muted text-[11px] border-b border-white/5 pb-1 last:border-b-0">
-                            <span className="text-white/90 truncate flex-1">{tr.title}</span>
-                            <span className="font-mono text-white/45 text-[10px] ml-2 shrink-0">{formatDuration(tr.t)}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-
-                  {/* Diagnostic Terminal Log Feed */}
-                  <div className="bg-black/60 rounded-lg border border-white/10 p-2.5 flex-1 min-h-[110px] flex flex-col">
-                    <p className="text-[10px] text-white/50 mb-1.5 uppercase tracking-wider">System Terminal Activity</p>
-                    <div className="space-y-1 text-[10px] text-white/75 font-mono overflow-y-auto max-h-36 pr-1">
-                      {sysLogs.slice(0, 8).map((log, i) => (
-                        <div key={i} className="truncate">
-                          <span className="text-cyan mr-1">&gt;</span>
-                          {log}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[10px] text-white/45 font-mono">
-                  <span>LATENCY: ~45ms</span>
-                  <span>BUFFER: STABLE</span>
-                  <span className={autoSplitTracks && saveDirect ? "text-emerald-400" : ""}>
-                    {autoSplitTracks && saveDirect ? "SINK: FILE-BY-FILE" : "SINK: READY"}
+            {/* RIGHT: TELEMETRY & LOGS RACK (340px) */}
+            <aside
+              aria-label="Stream Telemetry and Running Logs"
+              className={`rounded border p-2.5 ${themeClasses.subPanelBg} font-tech text-xs flex flex-col justify-between gap-2`}
+              suppressHydrationWarning
+            >
+              <div className="flex flex-col gap-2 min-h-0 flex-1">
+                <div className="flex items-center justify-between border-b border-[#334155] pb-1.5 text-[11px] font-bold tracking-widest text-muted">
+                  <span className="flex items-center gap-1.5">
+                    <TerminalIcon className={`h-3.5 w-3.5 ${themeClasses.accentText}`} />
+                    <span>STREAM TELEMETRY & LOGS</span>
+                  </span>
+                  <span className="text-[10px] text-emerald-400">
+                    ● {listening ? "LIVE" : "STANDBY"}
                   </span>
                 </div>
-              </aside>
-            </div>
 
-            {/* Streamlined Live Monitor Control Bar & Shortcut Legend */}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-4" suppressHydrationWarning>
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => void onListen()}
-                  className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2 font-orbitron text-xs font-bold tracking-wider uppercase transition-all ${
-                    listening
-                      ? `${themeClasses.accentBorder} bg-black/60 ${themeClasses.accentText} ${themeClasses.hudGlow}`
-                      : "border-white/10 bg-black/40 text-muted hover:border-white/30 hover:text-fg"
-                  }`}
-                  suppressHydrationWarning
-                >
-                  <Headphones className="h-4 w-4" />
-                  <span>{listening ? "MUTE MONITOR" : "MONITOR LIVE"}</span>
-                </button>
-
-                <div className="flex items-center gap-2 bg-black/40 border border-white/10 px-3 py-1.5 rounded-lg" suppressHydrationWarning>
-                  <button
-                    type="button"
-                    onClick={toggleMute}
-                    className="text-muted hover:text-white"
-                    aria-label="Toggle mute"
-                    suppressHydrationWarning
-                  >
-                    {isMuted || volume === 0 ? (
-                      <VolumeX className="h-4 w-4 text-red-400" />
-                    ) : (
-                      <Volume2 className="h-4 w-4" style={{ color: themeClasses.hex }} />
-                    )}
-                  </button>
-                  <input
-                    id={volumeSliderId}
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.05"
-                    value={isMuted ? 0 : volume}
-                    onChange={(e) => onVolume(parseFloat(e.target.value))}
-                    className={`h-1.5 w-24 sm:w-32 cursor-pointer ${themeClasses.sliderClass}`}
-                    style={{ accentColor: themeClasses.hex }}
-                    aria-label="Volume"
-                    suppressHydrationWarning
+                {/* Now Playing Mini Card */}
+                <div className="flex items-center gap-2.5 rounded-[3px] border border-[#334155] bg-[#090c10] p-1.5">
+                  <img
+                    src={customArtworkUrl || autoArtworkUrl || activeLogoUrl}
+                    alt={parsedMeta.title}
+                    className="h-11 w-11 rounded-[2px] object-cover border border-[#334155] shrink-0 bg-black"
                   />
-                  <label htmlFor={volumeSliderId} className="font-tech text-xs text-white/70 w-8 text-right cursor-pointer">
-                    {isMuted ? "MUT" : `${Math.round(volume * 100)}%`}
-                  </label>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[9px] uppercase tracking-wider text-slate-500">NOW BROADCASTING</p>
+                    <p className="text-xs font-bold text-white truncate">
+                      {parsedMeta.title || station.name}
+                    </p>
+                    <p className={`text-[11px] font-bold truncate ${themeClasses.accentText}`}>
+                      {parsedMeta.artist}
+                    </p>
+                  </div>
+                </div>
+
+                {/* 2x2 Telemetry KPI Grid */}
+                <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                  <div className="rounded-[2px] border border-[#334155] bg-[#090c10] px-2 py-1.5">
+                    <span className="block text-[9px] text-muted uppercase">DETECTED BPM</span>
+                    <strong className="text-white tabular-nums">
+                      {detectedBpm ? `${detectedBpm} BPM` : listening ? "SYNCING..." : "—"}
+                    </strong>
+                  </div>
+                  <div className="rounded-[2px] border border-[#334155] bg-[#090c10] px-2 py-1.5">
+                    <span className="block text-[9px] text-muted uppercase">SIGNAL PEAK</span>
+                    <strong className="text-emerald-400 tabular-nums">{peakDb}</strong>
+                  </div>
+                  <div className="rounded-[2px] border border-[#334155] bg-[#090c10] px-2 py-1.5">
+                    <span className="block text-[9px] text-muted uppercase">AGC TRIM</span>
+                    <strong className="text-white tabular-nums">
+                      {agcEnabled ? `${agcGainDb >= 0 ? "+" : ""}${agcGainDb.toFixed(1)} dB` : "BYPASS"}
+                    </strong>
+                  </div>
+                  <div className="rounded-[2px] border border-[#334155] bg-[#090c10] px-2 py-1.5">
+                    <span className="block text-[9px] text-muted uppercase">SAMPLE RATE</span>
+                    <strong className="text-white tabular-nums">{(sampleRate / 1000).toFixed(1)} kHz</strong>
+                  </div>
+                </div>
+
+                {/* Announced Tracks Feed */}
+                <div className="border-t border-[#334155] pt-1.5">
+                  <div className="flex items-center justify-between text-[10px] text-muted mb-1">
+                    <span>Announced Tracks in Feed</span>
+                    <span className="tabular-nums">{trackLog.length}</span>
+                  </div>
+                  {trackLog.length === 0 ? (
+                    <p className="text-slate-500 italic text-[11px]">Waiting for icecast metadata changes...</p>
+                  ) : (
+                    <ul className="space-y-1 overflow-y-auto max-h-28 pr-1">
+                      {[...trackLog].reverse().map((tr, idx) => (
+                        <li key={idx} className="flex items-center justify-between text-[11px] border-b border-white/5 pb-0.5 last:border-b-0">
+                          <span className="text-slate-200 truncate flex-1">{tr.title}</span>
+                          <span className="text-slate-500 text-[10px] ml-2 shrink-0 tabular-nums">{formatDuration(tr.t)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                {/* System Terminal Activity */}
+                <div className="flex-1 flex flex-col min-h-[110px]">
+                  <p className="text-[10px] text-muted mb-1">System Terminal Activity</p>
+                  <div className="flex-1 bg-[#040507] border border-[#334155] rounded-[2px] p-1.5 space-y-0.5 text-[10px] text-muted overflow-y-auto max-h-40">
+                    {sysLogs.slice(0, 8).map((log, i) => (
+                      <div key={i} className="truncate">
+                        <span className="text-cyan-400 mr-1">&gt;</span>
+                        {log}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
 
-              {/* Keyboard Shortcut Legend */}
-              <div className="flex flex-wrap items-center gap-3 text-[11px] font-tech text-white/50">
-                <span className="inline-flex items-center gap-1 text-white/60">
-                  <Keyboard className="h-3.5 w-3.5" style={{ color: themeClasses.hex }} />
-                  <span>SHORTCUTS:</span>
-                </span>
-                <span>
-                  <kbd className="px-1.5 py-0.5 rounded bg-black/60 border border-white/15 text-white/80">SPACE</kbd> Play / Pause
-                </span>
-                <span>
-                  <kbd className="px-1.5 py-0.5 rounded bg-black/60 border border-white/15 text-white/80">M</kbd> Mute
-                </span>
-                <span>
-                  <kbd className="px-1.5 py-0.5 rounded bg-black/60 border border-white/15 text-white/80">R</kbd> Audio / Video
+              <div className="pt-1.5 border-t border-[#334155] flex items-center justify-between text-[10px] text-slate-500">
+                <span>LATENCY: ~45ms</span>
+                <span>BUFFER: STABLE</span>
+                <span className={autoSplitTracks && saveDirect ? "text-emerald-400" : ""}>
+                  {autoSplitTracks && saveDirect ? "SINK: FILE-BY-FILE" : "SINK: READY"}
                 </span>
               </div>
+            </aside>
+          </div>
+
+          {/* 04: BOTTOM BAR AUDIO RUNTIME */}
+          <footer
+            className={`relative z-10 rounded border px-3.5 py-2 flex flex-wrap items-center justify-between gap-3 ${themeClasses.panelBg}`}
+            suppressHydrationWarning
+          >
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void onListen()}
+                className={`inline-flex items-center gap-1.5 rounded-[2px] border px-3 py-1 font-tech text-[11px] font-bold tracking-wider uppercase transition-colors ${
+                  listening
+                    ? themeClasses.badgeBg
+                    : "border-[#334155] bg-[#090c10] text-slate-200 hover:border-slate-400"
+                }`}
+                suppressHydrationWarning
+              >
+                <Headphones className="h-3.5 w-3.5" />
+                <span>{listening ? "MUTE MONITOR" : "MONITOR LIVE"}</span>
+              </button>
+
+              <div className="flex items-center gap-2 font-tech text-[11px] text-muted" suppressHydrationWarning>
+                <button
+                  type="button"
+                  onClick={toggleMute}
+                  className="text-muted hover:text-white"
+                  aria-label="Toggle mute"
+                  suppressHydrationWarning
+                >
+                  {isMuted || volume === 0 ? (
+                    <VolumeX className="h-3.5 w-3.5 text-red-400" />
+                  ) : (
+                    <Volume2 className="h-3.5 w-3.5" style={{ color: themeClasses.hex }} />
+                  )}
+                </button>
+                <input
+                  id={volumeSliderId}
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={isMuted ? 0 : volume}
+                  onChange={(e) => onVolume(parseFloat(e.target.value))}
+                  className={`h-1 w-24 cursor-pointer ${themeClasses.sliderClass}`}
+                  style={{ accentColor: themeClasses.hex }}
+                  aria-label="Volume"
+                  suppressHydrationWarning
+                />
+                <label htmlFor={volumeSliderId} className="w-8 text-right cursor-pointer tabular-nums">
+                  {isMuted ? "MUT" : `${Math.round(volume * 100)}%`}
+                </label>
+              </div>
             </div>
-          </section>
+
+            <div className="flex flex-wrap items-center gap-2.5 text-[10px] font-tech text-muted">
+              <span className="inline-flex items-center gap-1">
+                <Keyboard className="h-3 w-3" style={{ color: themeClasses.hex }} />
+                <span>SHORTCUTS:</span>
+              </span>
+              <span>
+                <kbd className="px-1 py-0.5 rounded-[2px] bg-black border border-[#334155] text-slate-200">SPACE</kbd> Play / Pause
+              </span>
+              <span>
+                <kbd className="px-1 py-0.5 rounded-[2px] bg-black border border-[#334155] text-slate-200">M</kbd> Mute
+              </span>
+              <span>
+                <kbd className="px-1 py-0.5 rounded-[2px] bg-black border border-[#334155] text-slate-200">R</kbd> Audio / Video
+              </span>
+            </div>
+          </footer>
 
           {/* Notifications / Errors */}
           {error && (
@@ -3713,138 +3830,145 @@ export function Deck() {
             </section>
           )}
 
-          {/* Cyber Tape Library / Saved Recordings Vault */}
-          <section className={`relative z-10 rounded-xl border p-5 backdrop-blur-md ${themeClasses.panelBg}`} suppressHydrationWarning>
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3" suppressHydrationWarning>
-              <div className="flex items-center gap-2" suppressHydrationWarning>
-                <Layers className={`h-4 w-4 ${themeClasses.accentText}`} />
-                <h3 className="font-orbitron text-base sm:text-lg font-bold text-white tracking-wide" suppressHydrationWarning>
-                  RECORDING ARCHIVE VAULT {takes.length > 0 && <span className={`${themeClasses.accentText} text-xs ml-2`}>[{takes.length} TAPES]</span>}
-                </h3>
+          {/* 05: RECORDING ARCHIVE VAULT */}
+          {takes.length === 0 && !playingVideoTake ? (
+            <section
+              className="relative z-10 rounded border border-[#334155] bg-[#090c10] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 font-tech text-[11px] text-muted"
+              suppressHydrationWarning
+            >
+              <div className="flex items-center gap-2 text-white font-bold">
+                <Layers className={`h-3.5 w-3.5 ${themeClasses.accentText}`} />
+                <span>RECORDING ARCHIVE VAULT</span>
               </div>
+              <div>
+                NO ARCHIVED TAPES IN LOCAL BROWSER STORAGE. Record any stream and click &quot;Keep in Browser&quot; to archive takes locally.
+              </div>
+            </section>
+          ) : (
+            <section className={`relative z-10 rounded border p-4 ${themeClasses.panelBg}`} suppressHydrationWarning>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#334155] pb-2.5" suppressHydrationWarning>
+                <div className="flex items-center gap-2" suppressHydrationWarning>
+                  <Layers className={`h-4 w-4 ${themeClasses.accentText}`} />
+                  <h3 className="font-syne text-sm sm:text-base font-bold text-white tracking-tight" suppressHydrationWarning>
+                    RECORDING ARCHIVE VAULT {takes.length > 0 && <span className={`${themeClasses.accentText} font-tech text-xs ml-2`}>[{takes.length} TAPES]</span>}
+                  </h3>
+                </div>
 
-              {takes.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2 font-tech text-xs">
-                  <button
-                    type="button"
-                    disabled={batchBusy}
-                    onClick={toggleSelectAllTakes}
-                    className="inline-flex items-center gap-1.5 rounded border border-white/20 bg-black/50 px-2.5 py-1.5 text-white/80 hover:text-white hover:border-white/40 disabled:opacity-40"
-                    suppressHydrationWarning
-                  >
-                    {selectedTakeIds.length === takes.length ? (
-                      <CheckSquare className="h-3.5 w-3.5 text-emerald-400" />
-                    ) : (
-                      <Square className="h-3.5 w-3.5" />
-                    )}
-                    <span>{selectedTakeIds.length === takes.length ? "DESELECT ALL" : "SELECT ALL"}</span>
-                  </button>
-
-                  {selectedTakeIds.length > 0 && (
+                {takes.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 font-tech text-xs">
                     <button
                       type="button"
                       disabled={batchBusy}
-                      onClick={() => void onSaveTakesBatch(takes.filter((t) => selectedTakeIds.includes(t.id)))}
-                      className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-1.5 font-bold disabled:opacity-40 ${themeClasses.badgeBg}`}
+                      onClick={toggleSelectAllTakes}
+                      className="inline-flex items-center gap-1.5 rounded-[2px] border border-[#334155] bg-[#090c10] px-2.5 py-1 text-slate-200 hover:border-slate-400 disabled:opacity-40"
                       suppressHydrationWarning
                     >
-                      <Download className="h-3.5 w-3.5" />
-                      <span>SAVE SELECTED ({selectedTakeIds.length})</span>
+                      {selectedTakeIds.length === takes.length ? (
+                        <CheckSquare className="h-3.5 w-3.5 text-emerald-400" />
+                      ) : (
+                        <Square className="h-3.5 w-3.5" />
+                      )}
+                      <span>{selectedTakeIds.length === takes.length ? "DESELECT ALL" : "SELECT ALL"}</span>
                     </button>
-                  )}
 
-                  <button
-                    type="button"
-                    disabled={batchBusy}
-                    onClick={() => void onSaveTakesBatch(takes)}
-                    className={`inline-flex items-center gap-1.5 rounded px-3 py-1.5 font-bold text-black ${themeClasses.accentBg} hover:opacity-90 disabled:opacity-40`}
-                    suppressHydrationWarning
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    <span>{batchBusy ? "EXPORTING..." : `SAVE ALL TRACKS (${takes.length})`}</span>
-                  </button>
-
-                  {batchDeleteConfirm ? (
-                    <div className="flex items-center gap-1.5">
+                    {selectedTakeIds.length > 0 && (
                       <button
                         type="button"
                         disabled={batchBusy}
-                        onClick={() =>
-                          void onBatchDeleteTakes(
-                            selectedTakeIds.length > 0 ? selectedTakeIds : takes.map((t) => t.id),
-                          )
-                        }
-                        className="rounded px-2.5 py-1.5 text-xs font-bold text-red-300 bg-red-950/60 border border-red-500/60 hover:bg-red-900/60"
+                        onClick={() => void onSaveTakesBatch(takes.filter((t) => selectedTakeIds.includes(t.id)))}
+                        className={`inline-flex items-center gap-1.5 rounded-[2px] border px-2.5 py-1 font-bold disabled:opacity-40 ${themeClasses.badgeBg}`}
                         suppressHydrationWarning
                       >
-                        CONFIRM PURGE ({selectedTakeIds.length > 0 ? selectedTakeIds.length : takes.length})
+                        <Download className="h-3.5 w-3.5" />
+                        <span>SAVE SELECTED ({selectedTakeIds.length})</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setBatchDeleteConfirm(false)}
-                        className="rounded px-2 py-1.5 text-xs text-muted hover:text-white border border-white/15"
-                        suppressHydrationWarning
-                      >
-                        CANCEL
-                      </button>
-                    </div>
-                  ) : (
+                    )}
+
                     <button
                       type="button"
                       disabled={batchBusy}
-                      onClick={() => setBatchDeleteConfirm(true)}
-                      className="inline-flex items-center gap-1.5 rounded border border-red-500/40 bg-red-950/20 px-2.5 py-1.5 text-red-400 hover:bg-red-900/30 disabled:opacity-40"
+                      onClick={() => void onSaveTakesBatch(takes)}
+                      className={`inline-flex items-center gap-1.5 rounded-[2px] px-3 py-1 font-bold text-black ${themeClasses.accentBg} hover:opacity-90 disabled:opacity-40`}
                       suppressHydrationWarning
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>
-                        {selectedTakeIds.length > 0
-                          ? `DELETE SELECTED (${selectedTakeIds.length})`
-                          : "BATCH DELETE ALL"}
-                      </span>
+                      <Save className="h-3.5 w-3.5" />
+                      <span>{batchBusy ? "EXPORTING..." : `SAVE ALL TRACKS (${takes.length})`}</span>
                     </button>
-                  )}
+
+                    {batchDeleteConfirm ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={batchBusy}
+                          onClick={() =>
+                            void onBatchDeleteTakes(
+                              selectedTakeIds.length > 0 ? selectedTakeIds : takes.map((t) => t.id),
+                            )
+                          }
+                          className="rounded-[2px] px-2.5 py-1 text-xs font-bold text-red-300 bg-red-950/60 border border-red-500/60 hover:bg-red-900/60"
+                          suppressHydrationWarning
+                        >
+                          CONFIRM PURGE ({selectedTakeIds.length > 0 ? selectedTakeIds.length : takes.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBatchDeleteConfirm(false)}
+                          className="rounded-[2px] px-2 py-1 text-xs text-muted hover:text-white border border-[#334155]"
+                          suppressHydrationWarning
+                        >
+                          CANCEL
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={batchBusy}
+                        onClick={() => setBatchDeleteConfirm(true)}
+                        className="inline-flex items-center gap-1.5 rounded-[2px] border border-red-500/40 bg-red-950/20 px-2.5 py-1 text-red-400 hover:bg-red-900/30 disabled:opacity-40"
+                        suppressHydrationWarning
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>
+                          {selectedTakeIds.length > 0
+                            ? `DELETE SELECTED (${selectedTakeIds.length})`
+                            : "BATCH DELETE ALL"}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Active Video Tape Player in Vault */}
+              {playingVideoTake && (
+                <div className="my-3 p-3 rounded-[3px] border border-red-500/60 bg-black">
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-2 font-tech text-xs font-bold text-white">
+                      <VideoIcon className="h-4 w-4 text-red-400" />
+                      <span>PLAYING ARCHIVED VIDEO: {playingVideoTake.title}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        URL.revokeObjectURL(playingVideoTake.url);
+                        setPlayingVideoTake(null);
+                      }}
+                      className="font-tech text-xs text-muted hover:text-white px-2 py-0.5 border border-[#334155] rounded-[2px]"
+                    >
+                      CLOSE VIDEO
+                    </button>
+                  </div>
+                  <video
+                    src={playingVideoTake.url}
+                    controls
+                    autoPlay
+                    playsInline
+                    className="w-full max-h-80 rounded bg-black border border-[#334155] object-contain"
+                  />
                 </div>
               )}
-            </div>
 
-            {/* Active Video Tape Player in Vault */}
-            {playingVideoTake && (
-              <div className="my-4 p-4 rounded-xl border-2 border-red-500/50 bg-black/95 shadow-[0_0_25px_rgba(255,42,81,0.25)]">
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2 font-orbitron text-xs font-bold text-white">
-                    <VideoIcon className="h-4 w-4 text-red-400" />
-                    <span>PLAYING ARCHIVED VIDEO: {playingVideoTake.title}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      URL.revokeObjectURL(playingVideoTake.url);
-                      setPlayingVideoTake(null);
-                    }}
-                    className="font-tech text-xs text-muted hover:text-white px-2 py-0.5 border border-white/20 rounded hover:border-white/40"
-                  >
-                    CLOSE VIDEO
-                  </button>
-                </div>
-                <video
-                  src={playingVideoTake.url}
-                  controls
-                  autoPlay
-                  playsInline
-                  className="w-full max-h-80 rounded bg-black border border-white/20 object-contain"
-                />
-              </div>
-            )}
-
-            {takes.length === 0 ? (
-              <div className="py-8 text-center font-tech text-muted text-xs">
-                <Disc className="h-8 w-8 mx-auto text-white/20 mb-2" />
-                <p>NO ARCHIVED TAPES IN LOCAL BROWSER STORAGE.</p>
-                <p className="mt-1 text-white/40">Record any stream and click &quot;Keep in Browser&quot; to archive takes locally.</p>
-              </div>
-            ) : (
-              <div className="mt-3 divide-y divide-white/10 font-tech">
+              <div className="mt-2 divide-y divide-[#334155]/60 font-tech">
                 {takes.map((take) => {
                   const isPlaying = playingId === take.id || playingVideoTake?.id === take.id;
                   const isBusy = busyId === take.id;
@@ -3967,8 +4091,8 @@ export function Deck() {
                   );
                 })}
               </div>
-            )}
-          </section>
+            </section>
+          )}
         </>
       )}
 
