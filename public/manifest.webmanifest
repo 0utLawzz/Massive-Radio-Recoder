@@ -1,14 +1,31 @@
 {
-  "name": "Massive Radio Recorder — OutLawZ",
+  "name": "OutLawZ Radio Studio",
   "short_name": "OutLawZ Radio",
-  "description": "OutLawZ Massive Radio Recorder — Record live streams as MP3 with ID3 tags or 1080p 60fps reactive video.",
+  "description": "Stream live dance radio, record ID3-tagged MP3s or 1080p60 reactive visualizer videos with 3-layer beat spectrums and sparkling studio effects, and schedule posts across TikTok, YouTube, Instagram, Facebook, and X.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "orientation": "any",
   "background_color": "#040507",
   "theme_color": "#090b0e",
+  "categories": ["music", "entertainment", "multimedia"],
   "icons": [
+    {
+      "src": "/favicon-16x16.png",
+      "sizes": "16x16",
+      "type": "image/png"
+    },
+    {
+      "src": "/favicon-32x32.png",
+      "sizes": "32x32",
+      "type": "image/png"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
     {
       "src": "/pwa-192.png",
       "sizes": "192x192",
@@ -20,11 +37,6 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
-    },
-    {
-      "src": "/apple-touch-icon.png",
-      "sizes": "180x180",
-      "type": "image/png"
     }
   ]
 }

@@ -1,0 +1,32 @@
+name: Feature Request
+description: Suggest a new logo pack, visualizer mode, radio station, or workflow improvement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Describe your feature idea
+      description: Explain what you would like added and how it improves OutLawZ Radio Studio.
+    validations:
+      required: true
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - Visualizer / Lighting / Sparkle FX
+        - Logos & Themes
+        - Recording & Tagging
+        - Social Publish Integrations
+        - Stations & Metadata
+        - Performance / Deployment
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Additional context or references
+      description: Optional screenshots, links, or examples.
+    validations:
+      required: false

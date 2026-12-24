@@ -1,4 +1,6 @@
 node_modules/
+dist/
+.output/
 .vercel/
 .tanstack/
 screenshots/
@@ -6,5 +8,6 @@ artifacts/
 .grok/
 .env
 .env.*
+!.env.example
 *.log
 .DS_Store

@@ -1,6 +1,6 @@
 {
-  "name": "Massive Radio Recorder",
-  "description": "Record the Massive Dance live stream and save it as an MP3 on your device.",
+  "name": "OutLawZ Radio Studio",
+  "description": "Stream live dance radio, record ID3-tagged MP3s or 1080p60 reactive visualizer videos with 3-layer beat spectrums and sparkling studio effects, and schedule posts across TikTok, YouTube, Instagram, Facebook, and X.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

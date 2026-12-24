@@ -1,36 +1,31 @@
-# Release v2.0.0 — OutLawZ Studio Edition (3-Layer Beat Spectrum, LED Light Tron & Social Publish Studio)
+# Release v2.1.0 — OutLawZ Radio Studio (Logos, 7 Themes, Sparkle FX & Vercel Metadata)
 
 <p align="center">
-  <img src="public/assets/outlawz/outlawz-emblem-ring.png" alt="OutLawZ Official Emblem" width="180" />
+  <img src="public/assets/outlawz/outlawz-cosmic-gold.jpg" alt="OutLawZ Radio Studio Emblem" width="176" />
 </p>
 
-## Highlights in v2.0.0
+## Highlights in v2.1.0
 
-### 1. 3-Layer Beat-Assigned Equal Mirror Spectrum & Custom Geometry
-- **Three Beat-Synced Frequency Layers**:
-  - **Layer 1 (`L1 KICK`)**: Sub-Bass (`20–120 Hz`) locked to downbeat kick impulse.
-  - **Layer 2 (`L2 GROOVE`)**: Midrange (`120 Hz–4 kHz`) locked to off-beat groove/snare bounce.
-  - **Layer 3 (`L3 SHIMMER`)**: Highs (`4–16 kHz`) locked to 16th-note hi-hat sparkle & equal peak-hold caps.
-- **Equal Mirror & 3D Tunnel Modes**: Strictly equal top & bottom bar heights (`EQUAL DUAL`) or center-outward **3D Tunnel Symmetry** (`3D TUNNEL`) across both the main analyzer and the rotating turntable halo.
-- **Live Controls**: Adjust bar **Thickness (`0.40x–1.65x`)** and switch shapes live between **Bars**, **Rounded**, **LED Blocks**, **Neon Lines**, and **Mirror Wave**.
+### 1. New OutLawZ Logo Collection & 7 Matching Themes
+- Added **11 new OutLawZ emblem presets** including **Crimson Turbine**, **Arctic HUD Reactor**, **Emerald Crown Skull**, **Violet Crown Skull**, **Vaporwave Synth Grid**, **Cosmic Gold Nebula**, **Royal Jewel Crest**, **Chrome Crystal T**, **3D Terracotta Crest**, **Iridescent Crystal**, and **Cyber Circuit Core**.
+- Expanded deck themes from 3 to **7 synchronized profiles**: Amber Gold, Arctic Cyan, Violet Crown, Crimson Turbine, Emerald Cyber, Vaporwave Grid, and Royal Jewel — plus 3 new lighting presets (**Crimson Spark**, **Vaporwave Prism**, **Royal Gold**).
+- Added **Auto-Match Theme & Lights** toggle so selecting a logo styles the entire rack automatically.
 
-![OutLawZ Live Equal-Mirror HUD](public/assets/outlawz/release-hud-preview.png)
+### 2. Real-Time Sparkling Elements Engine & Expanded Mirror Arena
+- Added beat-reactive **4-point star glints**, bursting **embers & sparks** off the spinning emblem rim, corner lens flares, and drifting background stardust right inside the 1080p recorded video canvas (toggleable via `SPARKS`).
+- Added vertical **left & right chasing LED rails** to complete the 4-edge illuminated capture frame.
+- Slightly shrunk the turntable disc with punchier subwoofer kick scaling and expanded radial mirror bar throw.
+- Added beat-pulsing animation and sparkle sheen to the upper-left corner OutLawZ header emblem.
 
-### 2. Advanced LED Light Tron Vision & Disco Environment
-- **LED LIGHT TRON Mode**: 3D perspective cyan/magenta light-cycle corridor with beat-reactive horizon rails, central Tron target reticle, and mirrored LED columns.
-- **Disco Club Environment (`DISCO + TRON ENV`)**: Overhead sweeping club truss spotlights, scrolling Tron 3D floor grid, and mirror-ball bokeh particles synced to detected BPM.
-- **New Lighting Presets**: Added **Tron LED** and **Disco Strobe** alongside Cyber RGB, Rack Amber, Neon Cyan, Synth Pink, and Emerald.
+### 3. Production Icons, Metadata, GitHub & Vercel Readiness
+- Updated `metadata.json`, `src/routes/__root.tsx`, `src/lib/og/site.json`, and `public/manifest.webmanifest` to **OutLawZ Radio Studio**.
+- Generated a real multi-size `favicon.ico` (`16×16`, `32×32`, `48×48`), `favicon-16x16.png`, `favicon-32x32.png`, `apple-touch-icon.png` (`180×180`), `pwa-192.png`, `pwa-512.png`, and upgraded metallic gold `favicon.svg`.
+- Added GitHub repository essentials (`.github/ISSUE_TEMPLATE/*`, `.github/pull_request_template.md`, `.github/dependabot.yml`, `CONTRIBUTING.md`, `LICENSE`) and security/cache headers in `vercel.json`.
 
-| Tron Neon HUD | Nixie Cosmos Studio | Retro Arcade BeatBox |
-|---|---|---|
-| ![Tron HUD](public/assets/outlawz/outlawz-tron-magenta.jpg) | ![Nixie HUD](public/assets/outlawz/outlawz-nixie-cyan.jpg) | ![Arcade HUD](public/assets/outlawz/outlawz-arcade-beatbox.jpg) |
+---
 
-### 3. Buffer-Style Social Publish & Schedule Studio
-- Dedicated **`SOCIAL PUBLISH`** workspace tab with inline audio/1080p video playback, single or multi-song selection, and complete **Recording Tag Inspector** (ID3 tags, BPM, cue track marks, studio presets, and editable `#hashtags`).
-- **Posting Templates & Channels**: Pre-built & custom templates for **TikTok**, **YouTube 1080p**, **Facebook**, **Instagram Reels**, **X / Twitter**, and **Buffer Multi-Network Queue**.
-- **Server-Side SSRF-Protected API Dispatch**: TanStack Start RPC actions (`src/lib/social-publish.fn.ts` & `.server.ts`) validate HTTPS endpoints against private IPs and support immediate dispatch, scheduled queue execution, and JSON publish bundles.
-
-### 4. Brand Icons, Wallpapers & Vercel Deployment Ready
-- Updated PWA app icons (`public/pwa-192.png`, `public/pwa-512.png`, `public/apple-touch-icon.png`, `public/favicon.ico`, `public/favicon.svg`) and OpenGraph share card (`public/og.jpg`) built from the **OutLawZ Official Ring Emblem**.
-- Added 6 one-click **OutLawZ HUD Wallpapers** and emblem presets under Settings.
-- Preconfigured `vercel.json` + Nitro Vercel preset + GitHub Actions CI (`.github/workflows/ci.yml`).
+## Previous Release: v2.0.0
+- 3-Layer Beat-Assigned Equal Mirror Spectrum & 3D Tunnel Symmetry
+- LED Light Tron mode & Disco Club Environment
+- Buffer-Style Social Publish & Schedule Studio (`SOCIAL PUBLISH` tab)
+- Song-first filenames, ID3v2.3 artwork embedding, and inline Vault tag editor

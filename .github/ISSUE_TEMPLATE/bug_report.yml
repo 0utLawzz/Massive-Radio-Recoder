@@ -1,0 +1,43 @@
+name: Bug Report
+description: Report a playback, recording, visualizer, or deployment issue in OutLawZ Radio Studio.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Briefly describe the bug and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Share the steps needed to trigger the issue.
+      placeholder: |
+        1. Open OutLawZ Radio Studio
+        2. Select station / mode / theme
+        3. Click Record...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area
+      options:
+        - Live Audio Player & Metadata
+        - MP3 / ID3 Recording & Artwork
+        - 1080p Video Capture & Visualizer
+        - Logos, Themes & Sparkle FX
+        - Social Publish Studio
+        - Vercel Deployment / Build
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Browser & OS
+      placeholder: Chrome 131 on Windows 11 / Safari on macOS
+    validations:
+      required: false
