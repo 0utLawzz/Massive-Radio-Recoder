@@ -386,3 +386,81 @@ export async function fetchLiveMetadataServer(
     fetchedAt: Date.now(),
   };
 }
+
+export const TrackArtworkRequestSchema = z.object({
+  rawTitle: z.string().max(400).optional().default(""),
+  title: z.string().max(240).optional().default(""),
+  artist: z.string().max(240).optional().default(""),
+  imageUrl: z.string().max(1024).optional().default(""),
+});
+
+export type TrackArtworkRequest = z.infer<typeof TrackArtworkRequestSchema>;
+
+export type TrackArtworkResponse = {
+  imageUrl: string | null;
+  dataUrl: string | null;
+  source: "itunes" | "deezer" | "proxy" | "none";
+};
+
+const MAX_ARTWORK_BYTES = 4 * 1024 * 1024;
+
+async function fetchImageAsDataUrl(rawImageUrl: string): Promise<string | null> {
+  try {
+    const safeUrl = await assertSafeExternalUrl(rawImageUrl);
+    const res = await fetch(safeUrl, {
+      headers: { "User-Agent": "OutLawZ-MassiveRadio/2.0" },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) return null;
+    const rawType = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    if (!rawType.startsWith("image/")) return null;
+    const lenHeader = res.headers.get("content-length");
+    if (lenHeader && Number(lenHeader) > MAX_ARTWORK_BYTES) return null;
+    const buf = await res.arrayBuffer();
+    if (!buf.byteLength || buf.byteLength > MAX_ARTWORK_BYTES) return null;
+    const base64 = Buffer.from(buf).toString("base64");
+    return `data:${rawType};base64,${base64}`;
+  } catch {
+    return null;
+  }
+}
+
+export async function resolveTrackArtworkServer(
+  rawInput: TrackArtworkRequest,
+): Promise<TrackArtworkResponse> {
+  const { rawTitle, title, artist, imageUrl } = TrackArtworkRequestSchema.parse(rawInput);
+
+  // If caller already has a cover URL, proxy its bytes to a CORS-free data URL first
+  if (imageUrl.trim() && (imageUrl.startsWith("https://") || imageUrl.startsWith("http://"))) {
+    const proxied = await fetchImageAsDataUrl(imageUrl.trim());
+    if (proxied) {
+      return {
+        imageUrl: imageUrl.trim(),
+        dataUrl: proxied,
+        source: "proxy",
+      };
+    }
+  }
+
+  // Otherwise resolve via multi-stage iTunes + Deezer search
+  const queryLabel =
+    rawTitle.trim() ||
+    (artist.trim() && title.trim() ? `${artist.trim()} - ${title.trim()}` : title.trim() || artist.trim());
+
+  if (!queryLabel) {
+    return { imageUrl: null, dataUrl: null, source: "none" };
+  }
+
+  const resolved = await resolveArtworkServer(queryLabel);
+  if (!resolved.url) {
+    return { imageUrl: null, dataUrl: null, source: "none" };
+  }
+
+  const dataUrl = await fetchImageAsDataUrl(resolved.url);
+  return {
+    imageUrl: resolved.url,
+    dataUrl,
+    source: resolved.source,
+  };
+}
+

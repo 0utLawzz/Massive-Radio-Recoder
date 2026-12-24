@@ -147,6 +147,50 @@
   background-attachment: fixed;
 }
 
+.cyber-battlestation-crimson {
+  background-color: #0b0708;
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(239, 68, 68, 0.11) 0%, transparent 55%),
+    radial-gradient(circle at 85% 90%, rgba(249, 115, 22, 0.06) 0%, transparent 45%),
+    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+  background-attachment: fixed;
+}
+
+.cyber-battlestation-emerald {
+  background-color: #060b0a;
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.1) 0%, transparent 55%),
+    radial-gradient(circle at 15% 85%, rgba(6, 182, 212, 0.05) 0%, transparent 45%),
+    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+  background-attachment: fixed;
+}
+
+.cyber-battlestation-vaporwave {
+  background-color: #090612;
+  background-image:
+    radial-gradient(circle at 22% 0%, rgba(255, 60, 166, 0.12) 0%, transparent 50%),
+    radial-gradient(circle at 78% 12%, rgba(0, 240, 255, 0.1) 0%, transparent 50%),
+    linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+  background-attachment: fixed;
+}
+
+.cyber-battlestation-royal {
+  background-color: #0a0907;
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(234, 179, 8, 0.1) 0%, transparent 55%),
+    radial-gradient(circle at 80% 80%, rgba(185, 28, 28, 0.07) 0%, transparent 48%),
+    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+  background-attachment: fixed;
+}
+
 /* Honeycomb Carbon Vents */
 .cyber-honeycomb-bg {
   background-color: rgba(10, 11, 15, 0.85);
@@ -180,6 +224,22 @@ input[type="range"].theme-slider-purple {
   accent-color: #c026d3;
 }
 
+input[type="range"].theme-slider-crimson {
+  accent-color: #ef4444;
+}
+
+input[type="range"].theme-slider-emerald {
+  accent-color: #10b981;
+}
+
+input[type="range"].theme-slider-vaporwave {
+  accent-color: #ff3ca6;
+}
+
+input[type="range"].theme-slider-royal {
+  accent-color: #eab308;
+}
+
 /* Dynamic Checkbox Accent */
 input[type="checkbox"].theme-check-gold:checked {
   background-color: #ffb01f;
@@ -197,6 +257,30 @@ input[type="checkbox"].theme-check-purple:checked {
   background-color: #c026d3;
   border-color: #c026d3;
   accent-color: #c026d3;
+}
+
+input[type="checkbox"].theme-check-crimson:checked {
+  background-color: #ef4444;
+  border-color: #ef4444;
+  accent-color: #ef4444;
+}
+
+input[type="checkbox"].theme-check-emerald:checked {
+  background-color: #10b981;
+  border-color: #10b981;
+  accent-color: #10b981;
+}
+
+input[type="checkbox"].theme-check-vaporwave:checked {
+  background-color: #ff3ca6;
+  border-color: #ff3ca6;
+  accent-color: #ff3ca6;
+}
+
+input[type="checkbox"].theme-check-royal:checked {
+  background-color: #eab308;
+  border-color: #eab308;
+  accent-color: #eab308;
 }
 
 /* Animations */
@@ -220,6 +304,31 @@ input[type="checkbox"].theme-check-purple:checked {
   50% { opacity: 1; transform: translateX(3px); }
 }
 
+@keyframes outlawz-sparkle-twinkle {
+  0%, 100% {
+    opacity: 0.12;
+    transform: scale(0.55) rotate(0deg);
+  }
+  45% {
+    opacity: 0.95;
+    transform: scale(1.15) rotate(45deg);
+  }
+  70% {
+    opacity: 0.4;
+    transform: scale(0.8) rotate(90deg);
+  }
+}
+
+@keyframes outlawz-emblem-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+
+@keyframes outlawz-shimmer-sweep {
+  0% { transform: translateX(-140%) skewX(-22deg); }
+  65%, 100% { transform: translateX(260%) skewX(-22deg); }
+}
+
 .animate-cyber-radar {
   animation: cyber-radar 12s linear infinite;
 }
@@ -235,5 +344,18 @@ input[type="checkbox"].theme-check-purple:checked {
 .animate-chevron-flow {
   animation: cyber-chevron-glow 1.8s ease-in-out infinite;
 }
+
+.animate-sparkle-twinkle {
+  animation: outlawz-sparkle-twinkle 2.8s ease-in-out infinite;
+}
+
+.animate-emblem-breathe {
+  animation: outlawz-emblem-breathe 3.2s ease-in-out infinite;
+}
+
+.animate-shimmer-sweep {
+  animation: outlawz-shimmer-sweep 5.5s ease-in-out infinite;
+}
+
 
 

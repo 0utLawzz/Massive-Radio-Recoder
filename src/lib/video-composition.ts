@@ -8,7 +8,14 @@ import * as d3 from "d3";
  * music lights bezel, cyber scanline HUD overlay, track typography, and telemetry.
  */
 
-export type BattlestationTheme = "gold" | "cyan" | "purple";
+export type BattlestationTheme =
+  | "gold"
+  | "cyan"
+  | "purple"
+  | "crimson"
+  | "emerald"
+  | "vaporwave"
+  | "royal";
 export type VisualizerMode =
   | "spectrum"
   | "tron-disco"
@@ -65,7 +72,10 @@ export type LightingPreset =
   | "synth-magenta"
   | "emerald-pulse"
   | "tron-grid"
-  | "disco-strobe";
+  | "disco-strobe"
+  | "crimson-spark"
+  | "vaporwave-prism"
+  | "royal-gold";
 
 export type LightingConfig = {
   enabled: boolean;
@@ -120,6 +130,21 @@ export const LIGHTING_PRESET_INFO: Record<
     swatch: "#ff2a51",
     colors: ["#ff2a51", "#ffe600", "#00f0ff", "#d946ef", "#39ff14"],
   },
+  "crimson-spark": {
+    label: "Crimson Spark",
+    swatch: "#ef4444",
+    colors: ["#ef4444", "#ff4500", "#f97316", "#fca5a5", "#dc2626"],
+  },
+  "vaporwave-prism": {
+    label: "Vaporwave Prism",
+    swatch: "#ff3ca6",
+    colors: ["#ff3ca6", "#00f0ff", "#a855f7", "#38bdf8", "#f472b6"],
+  },
+  "royal-gold": {
+    label: "Royal Gold",
+    swatch: "#eab308",
+    colors: ["#eab308", "#fbbf24", "#10b981", "#dc2626", "#f59e0b"],
+  },
 };
 
 export function resolveLightingBarColor(
@@ -163,12 +188,48 @@ export const THEME_PALETTES: Record<BattlestationTheme, CompositionTheme> = {
   },
   purple: {
     primary: "#c026d3",
-    accent: "#06b6d4",
-    secondary: "#ff9900",
+    accent: "#e879f9",
+    secondary: "#06b6d4",
     glow: "rgba(192, 38, 211, 0.45)",
     grid: "rgba(192, 38, 211, 0.1)",
     dark: "#0a0810",
     bgRgba: "rgba(192, 38, 211, 0.06)",
+  },
+  crimson: {
+    primary: "#ef4444",
+    accent: "#ff6b4a",
+    secondary: "#f97316",
+    glow: "rgba(239, 68, 68, 0.48)",
+    grid: "rgba(239, 68, 68, 0.1)",
+    dark: "#0b0708",
+    bgRgba: "rgba(239, 68, 68, 0.07)",
+  },
+  emerald: {
+    primary: "#10b981",
+    accent: "#34d399",
+    secondary: "#06b6d4",
+    glow: "rgba(16, 185, 129, 0.46)",
+    grid: "rgba(16, 185, 129, 0.1)",
+    dark: "#060b0a",
+    bgRgba: "rgba(16, 185, 129, 0.06)",
+  },
+  vaporwave: {
+    primary: "#ff3ca6",
+    accent: "#00f0ff",
+    secondary: "#a855f7",
+    glow: "rgba(255, 60, 166, 0.48)",
+    grid: "rgba(0, 240, 255, 0.1)",
+    dark: "#090612",
+    bgRgba: "rgba(255, 60, 166, 0.07)",
+  },
+  royal: {
+    primary: "#eab308",
+    accent: "#fde047",
+    secondary: "#dc2626",
+    glow: "rgba(234, 179, 8, 0.46)",
+    grid: "rgba(234, 179, 8, 0.09)",
+    dark: "#0a0907",
+    bgRgba: "rgba(234, 179, 8, 0.06)",
   },
 };
 
@@ -181,6 +242,7 @@ export type RenderCompositionOptions = {
   isLive: boolean;
   visualizerEnabled: boolean;
   musicLightsEnabled?: boolean;
+  sparklesEnabled?: boolean;
   lightingConfig?: LightingConfig;
   spectrumConfig?: SpectrumConfig;
   theme: BattlestationTheme;
@@ -216,6 +278,228 @@ function getBarSmooth(key: string, count: number): number[] {
     _barSmooth.set(key, new Array(count).fill(0));
   }
   return _barSmooth.get(key)!;
+}
+
+type SparkEmber = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  size: number;
+  colorIdx: number;
+  isStar: boolean;
+};
+
+const _sparkEmbers: SparkEmber[] = [];
+let _lastSparkTime = 0;
+
+function drawFourPointStar(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outerR: number,
+  color: string,
+  alpha: number,
+  rotation = 0,
+) {
+  if (alpha <= 0.02 || outerR <= 0.5) return;
+  const innerR = outerR * 0.18;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(rotation);
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx.fillStyle = color;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = Math.min(24, outerR * 1.4);
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const a = (i / 8) * Math.PI * 2;
+    if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  // Bright pinpoint diamond core
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#ffffff";
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha * 0.92));
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.max(0.8, innerR * 0.85), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function updateAndDrawSparkles(
+  ctx: CanvasRenderingContext2D,
+  opts: {
+    nowMs: number;
+    width: number;
+    height: number;
+    vinylCx: number;
+    vinylCy: number;
+    vinylRadius: number;
+    palette: CompositionTheme;
+    sparkColors: string[];
+    isLive: boolean;
+    beat1Kick: number;
+    beat3Shimmer: number;
+    cyberGlowFactor: number;
+    margin: number;
+  },
+) {
+  const {
+    nowMs,
+    width,
+    height,
+    vinylCx,
+    vinylCy,
+    vinylRadius,
+    palette,
+    sparkColors,
+    isLive,
+    beat1Kick,
+    beat3Shimmer,
+    cyberGlowFactor,
+    margin,
+  } = opts;
+
+  const dt = _lastSparkTime === 0 ? 0.016 : Math.min(0.05, Math.max(0.004, (nowMs - _lastSparkTime) / 1000));
+  _lastSparkTime = nowMs;
+
+  // Spawn fiery embers / stardust sparks around the spinning emblem rim
+  const spawnBurst = isLive && beat1Kick > 0.56 ? 4 : isLive && beat3Shimmer > 0.45 ? 2 : 1;
+  const maxEmbers = isLive ? 92 : 44;
+  if (_sparkEmbers.length < maxEmbers) {
+    for (let s = 0; s < spawnBurst; s++) {
+      if (_sparkEmbers.length >= maxEmbers) break;
+      const angle = Math.random() * Math.PI * 2;
+      const spawnR = vinylRadius + 14 + Math.random() * 68;
+      const speed = (isLive ? 72 + beat1Kick * 175 : 22) + Math.random() * 90;
+      _sparkEmbers.push({
+        x: vinylCx + Math.cos(angle) * spawnR,
+        y: vinylCy + Math.sin(angle) * spawnR,
+        vx: Math.cos(angle) * speed + (Math.random() - 0.5) * 35,
+        vy: Math.sin(angle) * speed - 18 - Math.random() * 25,
+        life: 0,
+        maxLife: 0.7 + Math.random() * 1.15,
+        size: 1.8 + Math.random() * 3.4,
+        colorIdx: Math.floor(Math.random() * sparkColors.length),
+        isStar: Math.random() < 0.34,
+      });
+    }
+  }
+
+  // Update & draw flying sparks / embers with crisp streak tails
+  for (let i = _sparkEmbers.length - 1; i >= 0; i--) {
+    const p = _sparkEmbers[i];
+    p.life += dt;
+    if (p.life >= p.maxLife || p.x < -30 || p.x > width + 30 || p.y < -30 || p.y > height + 30) {
+      _sparkEmbers.splice(i, 1);
+      continue;
+    }
+    p.vx *= 0.982;
+    p.vy = p.vy * 0.982 - 12 * dt; // subtle rising ember buoyancy
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+
+    const frac = p.life / p.maxLife;
+    const fade = Math.sin(frac * Math.PI);
+    const alpha = Math.max(0, fade * (isLive ? 0.92 : 0.55) * (0.45 + cyberGlowFactor * 0.55));
+    const col = sparkColors[p.colorIdx % sparkColors.length];
+
+    if (p.isStar) {
+      drawFourPointStar(
+        ctx,
+        p.x,
+        p.y,
+        p.size * (2.6 + beat3Shimmer * 1.8),
+        col,
+        alpha,
+        p.life * 2.4,
+      );
+    } else {
+      ctx.save();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = Math.max(1.2, p.size * 0.65);
+      ctx.lineCap = "round";
+      ctx.globalAlpha = alpha;
+      ctx.shadowColor = col;
+      ctx.shadowBlur = cyberGlowFactor * 12;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x - p.vx * 0.045, p.y - p.vy * 0.045);
+      ctx.stroke();
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#ffffff";
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, Math.max(0.9, p.size * 0.42), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // Orbiting 4-point bezel glint stars around the vinyl emblem (signature metallic logo flare)
+  const glintCount = 8;
+  for (let g = 0; g < glintCount; g++) {
+    const baseA = (g / glintCount) * Math.PI * 2 + nowMs * 0.00018;
+    const pulseWave = Math.pow(Math.max(0, Math.sin(nowMs * 0.003 + g * 1.65)), 3);
+    const glintR = vinylRadius + 8 + (g % 2 === 0 ? 0 : 38);
+    const gx = vinylCx + Math.cos(baseA) * glintR;
+    const gy = vinylCy + Math.sin(baseA) * glintR;
+    const starSize = 7 + pulseWave * (isLive ? 18 + beat3Shimmer * 14 : 11);
+    const starCol = g % 2 === 0 ? palette.accent : sparkColors[g % sparkColors.length];
+    drawFourPointStar(
+      ctx,
+      gx,
+      gy,
+      starSize,
+      starCol,
+      0.22 + pulseWave * (isLive ? 0.78 : 0.45),
+      g * 0.35 + nowMs * 0.0004,
+    );
+  }
+
+  // Corner bracket lens-glint sparkles (subtle jewel polish)
+  const corners = [
+    [margin, margin],
+    [width - margin, margin],
+    [margin, height - margin],
+    [width - margin, height - margin],
+  ];
+  corners.forEach(([cx, cy], cIdx) => {
+    const tw = Math.pow(Math.max(0, Math.sin(nowMs * 0.0022 + cIdx * 1.9)), 4);
+    drawFourPointStar(
+      ctx,
+      cx,
+      cy,
+      6 + tw * (14 + beat1Kick * 10),
+      cIdx % 2 === 0 ? palette.primary : palette.accent,
+      0.16 + tw * 0.74,
+      nowMs * 0.0003,
+    );
+  });
+
+  // Gentle drifting background stardust field across right & upper studio frame
+  ctx.save();
+  for (let d = 0; d < 24; d++) {
+    const seed = d * 137.5;
+    const sx = ((seed * 19 + nowMs * (0.009 + (d % 3) * 0.004)) % (width - 80)) + 40;
+    const sy = ((seed * 13 + Math.sin(nowMs * 0.0009 + d) * 28) % (height - 80)) + 40;
+    const tw = 0.5 + 0.5 * Math.sin(nowMs * 0.0036 + d * 1.3);
+    const col = sparkColors[d % sparkColors.length];
+    ctx.fillStyle = d % 4 === 0 ? "#ffffff" : col;
+    ctx.globalAlpha = (0.1 + tw * (isLive ? 0.48 + beat3Shimmer * 0.25 : 0.28)) * (0.5 + cyberGlowFactor * 0.5);
+    ctx.beginPath();
+    ctx.arc(sx, sy, 1 + tw * 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 const RETRO_BULB_PALETTE = [
@@ -277,6 +561,7 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
     isLive,
     visualizerEnabled,
     musicLightsEnabled = true,
+    sparklesEnabled = true,
     lightingConfig,
     spectrumConfig,
     theme,
@@ -497,6 +782,63 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
         ctx.restore();
       }
     }
+
+    // Left & Right Vertical Chasing LED Rails to complete the 4-edge illuminated capture frame
+    const vBladeCount = 18;
+    const marginY = 76;
+    const railHeight = height - marginY * 2;
+    const slotH = railHeight / vBladeCount;
+    const vBladeH = Math.max(16, slotH * 0.72);
+    const vBladeW = 6;
+    for (const railX of [16, width - 22]) {
+      ctx.save();
+      ctx.fillStyle = "rgba(9, 12, 16, 0.9)";
+      ctx.strokeStyle = "rgba(51, 65, 85, 0.65)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(railX - 3, marginY - 8, vBladeW + 6, railHeight + 16, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      for (let i = 0; i < vBladeCount; i++) {
+        const by = marginY + i * slotH + (slotH - vBladeH) / 2;
+        const idxNorm = railX < width / 2 ? vBladeCount - 1 - i : i;
+        const bandVal = isLive
+          ? sampleBandEnergy(freqBins, idxNorm / (vBladeCount - 1), bassLevel, midLevel, kickPulse, beatPhase, tempoScale)
+          : 0.25 + 0.2 * Math.sin(nowMs * 0.004 + idxNorm * 0.5);
+        const isChaseOn = (idxNorm + chasePhase) % 4 === 0;
+        const rawIntensity = isLive
+          ? Math.min(1, 0.2 + bandVal * 0.75 + kickPulse * 0.3 + (isChaseOn ? 0.16 : 0))
+          : isChaseOn
+          ? 0.58
+          : 0.22;
+        const alpha = Math.max(0.08, Math.min(1, rawIntensity * (0.28 + lightIntensity * 0.82)));
+        const bladeColor = resolveLightingBarColor(
+          activeLighting.preset,
+          idxNorm,
+          vBladeCount,
+          nowMs * 0.03,
+          60,
+        );
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.shadowColor = bladeColor;
+        ctx.shadowBlur = cyberGlowFactor * (isLive ? 12 + bassLevel * 16 + kickPulse * 20 : 10);
+        ctx.fillStyle = bladeColor;
+        ctx.beginPath();
+        ctx.roundRect(railX, by, vBladeW, vBladeH, 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "rgba(255, 255, 255, 0.65)";
+        ctx.globalAlpha = alpha * 0.5;
+        ctx.beginPath();
+        ctx.roundRect(railX + 1.5, by + 3, 1.5, Math.max(4, vBladeH - 6), 1);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
   }
 
   // Corner HUD brackets
@@ -533,14 +875,14 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
   ctx.lineTo(width - margin, height - margin - bracketSize);
   ctx.stroke();
 
-  // 2. Beat-Synced Rotating Vinyl Disc (slow rotation + BPM kick pulse) + 3-Layer Beat Mirror Orbit Ring
+  // 2. Beat-Synced Rotating Vinyl Disc (speaker-cone beat pump + slow rotation) + 3-Layer Beat Mirror Orbit Ring
   const vinylCx = 460;
   const vinylCy = height / 2;
-  const vinylRadius = 286;
+  const vinylRadius = 232;
   const beatGroove = isLive ? Math.pow(Math.max(0, Math.sin(livePhase * Math.PI * 2)), 2) : 0;
   const kickScale = isLive
-    ? 1 + beat1Kick * 0.052 + beatGroove * 0.016 + bassLevel * 0.014
-    : 1 + 0.012 * Math.pow(Math.max(0, Math.cos(livePhase * Math.PI * 2)), 2);
+    ? 1 + beat1Kick * 0.095 + beatGroove * 0.024 + bassLevel * 0.032
+    : 1 + 0.018 * Math.pow(Math.max(0, Math.cos(livePhase * Math.PI * 2)), 2);
 
   ctx.save();
   ctx.translate(vinylCx, vinylCy);
@@ -550,10 +892,10 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
   if (specCfg.layerBeats.bass && beat1Kick > 0.08) {
     ctx.save();
     ctx.strokeStyle = lightsOn ? presetAccent : palette.primary;
-    ctx.globalAlpha = Math.min(0.68, beat1Kick * 0.72);
-    ctx.lineWidth = (2 + beat1Kick * 4) * Math.max(0.6, specCfg.thickness * 0.85);
+    ctx.globalAlpha = Math.min(0.75, beat1Kick * 0.78);
+    ctx.lineWidth = (2.5 + beat1Kick * 4.8) * Math.max(0.6, specCfg.thickness * 0.85);
     ctx.beginPath();
-    ctx.arc(0, 0, vinylRadius + 34 + beat1Kick * 76, 0, Math.PI * 2);
+    ctx.arc(0, 0, vinylRadius + 30 + beat1Kick * 88, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
@@ -561,10 +903,10 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
     ctx.save();
     ctx.strokeStyle = palette.secondary;
     ctx.setLineDash([8, 12]);
-    ctx.globalAlpha = Math.min(0.5, beat3Shimmer * 0.55);
-    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = Math.min(0.55, beat3Shimmer * 0.6);
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.arc(0, 0, vinylRadius + 86 + beat3Shimmer * 36, livePhase * Math.PI, livePhase * Math.PI + Math.PI * 2);
+    ctx.arc(0, 0, vinylRadius + 106 + beat3Shimmer * 42, livePhase * Math.PI, livePhase * Math.PI + Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
@@ -573,7 +915,7 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
   // Revolving 96-Band 3-Layer Beat-Assigned Equal Mirror Ring around the Rotating Desk (CLOCKWISE, opposite the disc)
   if (visualizerEnabled) {
     const radialBars = 96;
-    const baseRingR = vinylRadius + 46;
+    const baseRingR = vinylRadius + 82;
     const barOrbitAngle = nowMs * 0.00054 * tempoScale + livePhase * 0.18;
     const radialSmooth = getBarSmooth("disc-radial", radialBars);
     const radialPeaks = getBarSmooth("disc-radial-peaks", radialBars);
@@ -581,24 +923,24 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
     // Anchor orbit ring + equal mirror reference rings
     ctx.save();
     ctx.strokeStyle = lightsOn ? presetAccent : isLive ? palette.primary : palette.grid;
-    ctx.globalAlpha = isLive ? 0.45 + beat1Kick * 0.35 : 0.28;
-    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = isLive ? 0.5 + beat1Kick * 0.35 : 0.3;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.arc(0, 0, baseRingR, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.16)";
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.18)";
     ctx.setLineDash([4, 8]);
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(0, 0, baseRingR + 68, 0, Math.PI * 2);
+    ctx.arc(0, 0, baseRingR + 90, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
 
     const innerWavePts: Array<{ x: number; y: number }> = [];
     const outerWavePts: Array<{ x: number; y: number }> = [];
-    const strokeThick = Math.max(1.4, Math.min(6.4, 3.2 * specCfg.thickness));
+    const strokeThick = Math.max(1.4, Math.min(6.4, 3.4 * specCfg.thickness));
     const discLineCap = specCfg.shape === "rounded" ? "round" : "butt";
 
     for (let i = 0; i < radialBars; i++) {
@@ -629,10 +971,12 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
       const energy = radialSmooth[i];
       radialPeaks[i] = energy >= radialPeaks[i] ? energy : Math.max(energy, radialPeaks[i] - 0.011);
 
-      // Equal Mirror Style on both sides of the orbital ring (equal inner & outer pulse reach)
-      const equalExtent = 6 + energy * (36 + beat1Kick * 14 * tempoScale);
-      const peakOutR = baseRingR + 6 + radialPeaks[i] * (36 + beat1Kick * 14 * tempoScale) + 5;
-      const peakInR = baseRingR - (6 + radialPeaks[i] * (36 + beat1Kick * 14 * tempoScale) + 5);
+      // Equal Mirror Style on both sides of the orbital ring (expanded throw)
+      const throwAmp = 62 + beat1Kick * 22 * tempoScale;
+      const equalExtent = 10 + energy * throwAmp;
+      const peakReach = 10 + radialPeaks[i] * throwAmp + 7;
+      const peakOutR = baseRingR + peakReach;
+      const peakInR = baseRingR - peakReach;
 
       const cosA = Math.cos(angle);
       const sinA = Math.sin(angle);
@@ -2037,7 +2381,29 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
     ctx.fillText(`${mb} MB`, recX + 225, recY + 16);
   }
 
-  // 8. Global Subtle Cyber Scanlines across full 16:9 canvas
+  // 8. Beat-Reactive Sparkling Elements, Star Glints & Embers Layer
+  if (sparklesEnabled) {
+    const sparkColors = lightsOn
+      ? [...LIGHTING_PRESET_INFO[activeLighting.preset].colors, palette.accent, "#ffffff"]
+      : [palette.primary, palette.accent, palette.secondary, "#ffffff"];
+    updateAndDrawSparkles(ctx, {
+      nowMs,
+      width,
+      height,
+      vinylCx,
+      vinylCy,
+      vinylRadius,
+      palette,
+      sparkColors,
+      isLive,
+      beat1Kick,
+      beat3Shimmer,
+      cyberGlowFactor,
+      margin,
+    });
+  }
+
+  // 9. Global Subtle Cyber Scanlines across full 16:9 canvas
   ctx.fillStyle = "rgba(0, 0, 0, 0.14)";
   for (let y = 0; y < height; y += 6) {
     ctx.fillRect(0, y, width, 1);

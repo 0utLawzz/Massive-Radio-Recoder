@@ -9,6 +9,9 @@ export type TakeMeta = {
   stationName: string;
   trackTitle?: string;
   artist?: string;
+  album?: string;
+  genre?: string;
+  artworkUrl?: string;
   artworkDataUrl?: string;
   startedAt: number;
   endedAt: number;

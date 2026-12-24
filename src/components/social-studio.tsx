@@ -70,12 +70,19 @@ export function SocialStudio({
   activeLogoUrl,
   onLog,
 }: SocialStudioProps) {
-  const accentText =
-    theme === "cyan" ? "text-[#00f0ff]" : theme === "purple" ? "text-[#c026d3]" : "text-[#ff9900]";
-  const accentBg =
-    theme === "cyan" ? "bg-[#00f0ff]" : theme === "purple" ? "bg-[#c026d3] text-white" : "bg-[#ff9900]";
-  const accentBorder =
-    theme === "cyan" ? "border-[#00f0ff]" : theme === "purple" ? "border-[#c026d3]" : "border-[#ff9900]";
+  const SOCIAL_THEME_MAP: Record<
+    BattlestationTheme,
+    { text: string; bg: string; border: string }
+  > = {
+    gold: { text: "text-[#ff9900]", bg: "bg-[#ff9900]", border: "border-[#ff9900]" },
+    cyan: { text: "text-[#00f0ff]", bg: "bg-[#00f0ff]", border: "border-[#00f0ff]" },
+    purple: { text: "text-[#c026d3]", bg: "bg-[#c026d3] text-white", border: "border-[#c026d3]" },
+    crimson: { text: "text-[#ef4444]", bg: "bg-[#ef4444] text-white", border: "border-[#ef4444]" },
+    emerald: { text: "text-[#10b981]", bg: "bg-[#10b981]", border: "border-[#10b981]" },
+    vaporwave: { text: "text-[#ff3ca6]", bg: "bg-[#ff3ca6] text-white", border: "border-[#ff3ca6]" },
+    royal: { text: "text-[#eab308]", bg: "bg-[#eab308]", border: "border-[#eab308]" },
+  };
+  const { text: accentText, bg: accentBg, border: accentBorder } = SOCIAL_THEME_MAP[theme];
 
   // 1. Recording / Song Selection & Filtering
   const [mediaFilter, setMediaFilter] = useState<"all" | "video" | "audio">("all");

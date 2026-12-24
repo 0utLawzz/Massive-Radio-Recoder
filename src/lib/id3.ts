@@ -1,13 +1,17 @@
 /**
  * Pure TypeScript ID3v2.3 MP3 metadata + embedded cover art (APIC) writer.
- * Supports full Unicode (UTF-16LE with BOM) for song title, artist, station/album,
- * year, and broadcast comment, plus JPEG front-cover album artwork embedding.
+ * Supports full Unicode (UTF-16LE with BOM) for song title, artist, album artist,
+ * station/album, genre, BPM, year, and broadcast comment, plus JPEG front-cover
+ * album artwork embedding (including direct base64 data URLs with zero CORS failures).
  */
 
 export type Mp3MetadataInput = {
   title?: string;
   artist?: string;
+  albumArtist?: string;
   album?: string;
+  genre?: string;
+  bpm?: number | null;
   year?: string;
   comment?: string;
   imageUrl?: string | null;
@@ -84,10 +88,11 @@ function buildCommentFrame(comment: string): Uint8Array {
   return buildFrame("COMM", payload);
 }
 
-function buildApicFrame(jpegBytes: Uint8Array): Uint8Array {
-  const mime = asciiBytes("image/jpeg");
+function buildApicFrame(imageBytes: Uint8Array, mimeType = "image/jpeg"): Uint8Array {
+  const normalizedMime = mimeType.toLowerCase().includes("png") ? "image/png" : "image/jpeg";
+  const mime = asciiBytes(normalizedMime);
   // 1 (encoding=0x00) + mime + 1 (0x00) + 1 (pictureType=0x03 Front Cover) + 1 (desc=0x00) + image
-  const payload = new Uint8Array(1 + mime.byteLength + 1 + 1 + 1 + jpegBytes.byteLength);
+  const payload = new Uint8Array(1 + mime.byteLength + 1 + 1 + 1 + imageBytes.byteLength);
   let pos = 0;
   payload[pos++] = 0x00;
   payload.set(mime, pos);
@@ -95,7 +100,7 @@ function buildApicFrame(jpegBytes: Uint8Array): Uint8Array {
   payload[pos++] = 0x00;
   payload[pos++] = 0x03; // Cover (front)
   payload[pos++] = 0x00;
-  payload.set(jpegBytes, pos);
+  payload.set(imageBytes, pos);
   return buildFrame("APIC", payload);
 }
 
@@ -108,11 +113,29 @@ function encodeSyncsafe32(n: number): [number, number, number, number] {
   ];
 }
 
+function decodeDataUrl(dataUrl: string): { bytes: Uint8Array; mime: string } | null {
+  try {
+    const match = dataUrl.match(/^data:([^;,]+);base64,(.+)$/);
+    if (!match) return null;
+    const mime = match[1].toLowerCase();
+    const bin = atob(match[2]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return { bytes, mime };
+  } catch {
+    return null;
+  }
+}
+
 function loadImageElement(url: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
-    img.crossOrigin = "anonymous";
-    const timer = window.setTimeout(() => resolve(null), 4500);
+    if (!url.startsWith("data:") && !url.startsWith("blob:")) {
+      img.crossOrigin = "anonymous";
+    }
+    const timer = window.setTimeout(() => resolve(null), 5000);
     img.onload = () => {
       window.clearTimeout(timer);
       resolve(img);
@@ -157,12 +180,16 @@ async function imageToJpegBytes(img: HTMLImageElement, size = 500, quality = 0.8
 export async function renderArtworkThumbnailDataUrl(
   imageUrl?: string | null,
   fallbackImageEl?: HTMLImageElement | null,
-  size = 160,
+  size = 240,
 ): Promise<string | undefined> {
   try {
+    // Fast path: if already a compact data URL, re-render to consistent JPEG thumbnail size
     let img: HTMLImageElement | null = null;
     if (imageUrl) {
       img = await loadImageElement(imageUrl);
+      if (!img && imageUrl.startsWith("data:image/")) {
+        return imageUrl;
+      }
     }
     if (!img && fallbackImageEl) {
       img = fallbackImageEl;
@@ -180,28 +207,49 @@ export async function renderArtworkThumbnailDataUrl(
     const dw = img.naturalWidth * scale;
     const dh = img.naturalHeight * scale;
     ctx.drawImage(img, (size - dw) / 2, (size - dh) / 2, dw, dh);
-    return canvas.toDataURL("image/jpeg", 0.82);
+    return canvas.toDataURL("image/jpeg", 0.86);
   } catch {
+    if (imageUrl?.startsWith("data:image/")) return imageUrl;
     return undefined;
   }
 }
 
-async function resolveCoverJpegBytes(
+async function resolveCoverImage(
   imageUrl?: string | null,
   fallbackImageEl?: HTMLImageElement | null,
-): Promise<Uint8Array | null> {
+): Promise<{ bytes: Uint8Array; mime: string } | null> {
   if (imageUrl) {
+    // Direct data URL decoding (CORS-proof, exact bytes from server proxy or uploaded cover)
+    if (imageUrl.startsWith("data:image/")) {
+      const decoded = decodeDataUrl(imageUrl);
+      if (decoded && decoded.bytes.byteLength > 0) {
+        if (decoded.mime.includes("jpeg") || decoded.mime.includes("jpg") || decoded.mime.includes("png")) {
+          return decoded;
+        }
+        // Convert webp/other data URL via canvas to JPEG
+        const img = await loadImageElement(imageUrl);
+        if (img) {
+          const jpg = await imageToJpegBytes(img, 500, 0.9);
+          if (jpg) return { bytes: jpg, mime: "image/jpeg" };
+        }
+      }
+    }
+
     const loaded = await loadImageElement(imageUrl);
     if (loaded) {
-      const fromCanvas = await imageToJpegBytes(loaded, 500, 0.88);
-      if (fromCanvas) return fromCanvas;
+      const fromCanvas = await imageToJpegBytes(loaded, 500, 0.9);
+      if (fromCanvas) return { bytes: fromCanvas, mime: "image/jpeg" };
     }
+
     try {
-      const res = await fetch(imageUrl, { signal: AbortSignal.timeout(4000) });
+      const res = await fetch(imageUrl, { signal: AbortSignal.timeout(4500) });
       if (res.ok) {
-        const contentType = res.headers.get("content-type") || "";
+        const contentType = (res.headers.get("content-type") || "").toLowerCase();
         if (contentType.includes("jpeg") || contentType.includes("jpg")) {
-          return new Uint8Array(await res.arrayBuffer());
+          return { bytes: new Uint8Array(await res.arrayBuffer()), mime: "image/jpeg" };
+        }
+        if (contentType.includes("png")) {
+          return { bytes: new Uint8Array(await res.arrayBuffer()), mime: "image/png" };
         }
       }
     } catch {
@@ -209,7 +257,8 @@ async function resolveCoverJpegBytes(
     }
   }
   if (fallbackImageEl) {
-    return imageToJpegBytes(fallbackImageEl, 500, 0.88);
+    const jpg = await imageToJpegBytes(fallbackImageEl, 500, 0.88);
+    if (jpg) return { bytes: jpg, mime: "image/jpeg" };
   }
   return null;
 }
@@ -244,13 +293,18 @@ export async function embedMp3Metadata(mp3Blob: Blob, meta: Mp3MetadataInput): P
     const frames: Uint8Array[] = [];
     if (meta.title?.trim()) frames.push(buildTextFrame("TIT2", meta.title.trim()));
     if (meta.artist?.trim()) frames.push(buildTextFrame("TPE1", meta.artist.trim()));
+    if (meta.albumArtist?.trim()) frames.push(buildTextFrame("TPE2", meta.albumArtist.trim()));
     if (meta.album?.trim()) frames.push(buildTextFrame("TALB", meta.album.trim()));
+    if (meta.genre?.trim()) frames.push(buildTextFrame("TCON", meta.genre.trim()));
+    if (meta.bpm && Number.isFinite(meta.bpm) && meta.bpm > 0) {
+      frames.push(buildTextFrame("TBPM", String(Math.round(meta.bpm))));
+    }
     if (meta.year?.trim()) frames.push(buildTextFrame("TYER", meta.year.trim()));
     if (meta.comment?.trim()) frames.push(buildCommentFrame(meta.comment.trim()));
 
-    const coverBytes = await resolveCoverJpegBytes(meta.imageUrl, meta.fallbackImageEl);
-    if (coverBytes && coverBytes.byteLength > 0) {
-      frames.push(buildApicFrame(coverBytes));
+    const cover = await resolveCoverImage(meta.imageUrl, meta.fallbackImageEl);
+    if (cover && cover.bytes.byteLength > 0) {
+      frames.push(buildApicFrame(cover.bytes, cover.mime));
     }
 
     if (frames.length === 0) return mp3Blob;

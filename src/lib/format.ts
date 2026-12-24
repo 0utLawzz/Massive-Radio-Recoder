@@ -27,12 +27,68 @@ export function recordingName(stationName: string, date = new Date(), ext = "mp3
   return `${slug}-${fileStamp(date)}.${ext}`;
 }
 
-export function songFilename(trackTitle: string, date = new Date(), ext = "mp3") {
-  const clean = trackTitle
+const GENERIC_ARTISTS = new Set([
+  "",
+  "live broadcast",
+  "live transmission",
+  "unknown artist",
+]);
+
+function sanitizeFilenamePart(input: string): string {
+  return input
     .replace(/[<>:"/\\|?*]+/g, " ")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 80);
+    .trim();
+}
+
+/**
+ * Formats a human-readable track label with SONG TITLE FIRST, then Artist:
+ * e.g. "Between Two Beams - feva, Kanslor"
+ */
+export function formatTitleArtistLabel(title: string, artist?: string | null): string {
+  const cleanTitle = (title || "").trim();
+  const cleanArtist = (artist || "").trim();
+  if (!cleanArtist || GENERIC_ARTISTS.has(cleanArtist.toLowerCase())) {
+    return cleanTitle || cleanArtist;
+  }
+  if (!cleanTitle) return cleanArtist;
+  if (cleanTitle.toLowerCase() === cleanArtist.toLowerCase()) return cleanTitle;
+  return `${cleanTitle} - ${cleanArtist}`;
+}
+
+/**
+ * Builds a clean filename with SONG TITLE FIRST, then Artist:
+ * e.g. "Between Two Beams - feva, Kanslor [234831].mp3"
+ * If artistHint is omitted and trackTitle looks like "Artist - Title",
+ * it automatically flips it so the song name always comes first.
+ */
+export function songFilename(
+  trackTitle: string,
+  date = new Date(),
+  ext = "mp3",
+  artistHint?: string | null,
+) {
+  let titlePart = sanitizeFilenamePart(trackTitle || "");
+  let artistPart = sanitizeFilenamePart(artistHint || "");
+
+  if (!artistPart && titlePart) {
+    const separators = [" - ", " — ", " – "];
+    for (const sep of separators) {
+      if (titlePart.includes(sep)) {
+        const parts = titlePart.split(sep);
+        const maybeArtist = sanitizeFilenamePart(parts[0] || "");
+        const maybeTitle = sanitizeFilenamePart(parts.slice(1).join(" - "));
+        if (maybeArtist && maybeTitle) {
+          artistPart = maybeArtist;
+          titlePart = maybeTitle;
+          break;
+        }
+      }
+    }
+  }
+
+  const label = formatTitleArtistLabel(titlePart, artistPart);
+  const clean = sanitizeFilenamePart(label).slice(0, 96);
   const base = clean || `track-${fileStamp(date)}`;
   const pad = (n: number) => String(n).padStart(2, "0");
   const stamp = `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
