@@ -1,13 +1,13 @@
 {
-  "name": "Massive Radio Recorder",
-  "short_name": "Massive Radio",
-  "description": "Record the Massive Dance live stream and save it as an MP3 or 1080p video on your device.",
+  "name": "Massive Radio Recorder — OutLawZ",
+  "short_name": "OutLawZ Radio",
+  "description": "OutLawZ Massive Radio Recorder — Record live streams as MP3 with ID3 tags or 1080p 60fps reactive video.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#060709",
-  "theme_color": "#07141c",
+  "background_color": "#040507",
+  "theme_color": "#090b0e",
   "icons": [
     {
       "src": "/pwa-192.png",

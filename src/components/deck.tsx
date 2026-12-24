@@ -39,6 +39,9 @@ import {
   CheckSquare,
   Square,
   Save,
+  Share2,
+  RefreshCw,
+  Users,
 } from "lucide-react";
 import {
   canPickDirectory,
@@ -53,17 +56,22 @@ import {
 } from "@/lib/capture";
 import { downloadBlob, formatBytes, formatDuration, recordingName, songFilename } from "@/lib/format";
 import { deleteTake, getTakeBlob, listTakes, saveTake, type TakeMeta, type TrackMark } from "@/lib/library";
-import { fetchNowPlaying, STATIONS, type Station } from "@/lib/stations";
+import { fetchIcecastStatus, STATIONS, type Station } from "@/lib/stations";
 import { fetchAlbumArtwork, getYouTubeSearchUrl, parseTrackMeta } from "@/lib/artwork";
+import { getLiveStreamMetadata } from "@/lib/metadata.fn";
+import type { LiveMetadataResponse } from "@/lib/metadata.server";
 import { embedMp3Metadata, renderArtworkThumbnailDataUrl } from "@/lib/id3";
 import {
   DEFAULT_LIGHTING_CONFIG,
+  DEFAULT_SPECTRUM_CONFIG,
   LIGHTING_PRESET_INFO,
   renderVideoComposition,
   resolveLightingBarColor,
   type BattlestationTheme,
   type LightingConfig,
   type LightingPreset,
+  type SpectrumConfig,
+  type SpectrumShape,
   type VisualizerMode,
 } from "@/lib/video-composition";
 import {
@@ -75,6 +83,7 @@ import {
   type AudioGraph,
 } from "@/lib/agc";
 import { BpmDetector } from "@/lib/bpm";
+import { SocialStudio } from "@/components/social-studio";
 
 const LIMITS = [
   { id: "off", label: "Manual", ms: null },
@@ -85,7 +94,7 @@ const LIMITS = [
 ] as const;
 
 type LimitId = (typeof LIMITS)[number]["id"];
-type DeckTab = "deck" | "settings";
+type DeckTab = "deck" | "social" | "settings";
 
 type LogoPreset = {
   id: string;
@@ -94,6 +103,36 @@ type LogoPreset = {
 };
 
 const LOGO_PRESETS: LogoPreset[] = [
+  {
+    id: "outlawz-ring-emblem",
+    label: "OutLawZ Official Ring",
+    src: "/assets/outlawz/outlawz-emblem-ring.png",
+  },
+  {
+    id: "outlawz-tron-magenta",
+    label: "Tron Neon Ring",
+    src: "/assets/outlawz/outlawz-tron-magenta.jpg",
+  },
+  {
+    id: "outlawz-nixie-cyan",
+    label: "Nixie Cosmos HUD",
+    src: "/assets/outlawz/outlawz-nixie-cyan.jpg",
+  },
+  {
+    id: "outlawz-orbital-chrome",
+    label: "Orbital Chrome Ring",
+    src: "/assets/outlawz/outlawz-orbital-chrome.jpg",
+  },
+  {
+    id: "outlawz-copper-circuit",
+    label: "Copper Circuit Core",
+    src: "/assets/outlawz/outlawz-copper-circuit.jpg",
+  },
+  {
+    id: "outlawz-mech-crest",
+    label: "Mech Plate Crest",
+    src: "/assets/outlawz/outlawz-mech-crest.jpg",
+  },
   {
     id: "gold-cyber",
     label: "Amber Cyber Skull",
@@ -176,9 +215,18 @@ const LOGO_PRESETS: LogoPreset[] = [
   },
 ];
 
+const STUDIO_BACKDROP_PRESETS: LogoPreset[] = [
+  { id: "bg-nixie", label: "Nixie Cosmos", src: "/assets/outlawz/outlawz-nixie-cyan.jpg" },
+  { id: "bg-tron", label: "Tron Neon HUD", src: "/assets/outlawz/outlawz-tron-magenta.jpg" },
+  { id: "bg-arcade", label: "Arcade BeatBox", src: "/assets/outlawz/outlawz-arcade-beatbox.jpg" },
+  { id: "bg-desktop", label: "Cyber Telemetry", src: "/assets/outlawz/outlawz-hud-desktop.jpg" },
+  { id: "bg-orbital", label: "Orbital Chrome", src: "/assets/outlawz/outlawz-orbital-chrome.jpg" },
+  { id: "bg-copper", label: "Copper Circuit", src: "/assets/outlawz/outlawz-copper-circuit.jpg" },
+];
+
 function getThemeDefaultLogo(theme: BattlestationTheme): string {
-  if (theme === "cyan") return LOGO_PRESETS[1].src;
-  if (theme === "purple") return LOGO_PRESETS[2].src;
+  if (theme === "cyan") return LOGO_PRESETS[2].src;
+  if (theme === "purple") return LOGO_PRESETS[1].src;
   return LOGO_PRESETS[0].src;
 }
 
@@ -343,6 +391,9 @@ export function Deck() {
   const musicLightsEnabledRef = useRef(true);
   const [lightingConfig, setLightingConfig] = useState<LightingConfig>(DEFAULT_LIGHTING_CONFIG);
   const lightingConfigRef = useRef<LightingConfig>(DEFAULT_LIGHTING_CONFIG);
+  const [spectrumConfig, setSpectrumConfig] = useState<SpectrumConfig>(DEFAULT_SPECTRUM_CONFIG);
+  const spectrumConfigRef = useRef<SpectrumConfig>(DEFAULT_SPECTRUM_CONFIG);
+  const [publishPreselectIds, setPublishPreselectIds] = useState<string[]>([]);
 
   // Recording Scheduler State (Settings Tab)
   const [scheduleEnabled, setScheduleEnabled] = useState(false);
@@ -392,6 +443,9 @@ export function Deck() {
   const [error, setError] = useState<string | null>(null);
 
   // Artwork & Track Metadata State
+  const [liveMeta, setLiveMeta] = useState<LiveMetadataResponse | null>(null);
+  const [metadataRefreshing, setMetadataRefreshing] = useState(false);
+  const [metadataSyncError, setMetadataSyncError] = useState(false);
   const [customArtworkUrl, setCustomArtworkUrl] = useState<string | null>(null);
   const [autoArtworkUrl, setAutoArtworkUrl] = useState<string | null>(null);
   const [artworkLoading, setArtworkLoading] = useState(false);
@@ -456,6 +510,10 @@ export function Deck() {
 
   const tracksRef = useRef<TrackMark[]>([]);
   const nowPlayingRef = useRef<string | null>(null);
+  const liveMetaRef = useRef<LiveMetadataResponse | null>(null);
+  const metadataReqSeqRef = useRef(0);
+  const pullMetadataRef = useRef<((target?: Station, manual?: boolean) => Promise<void>) | null>(null);
+  const lastLoggedArtworkTrackRef = useRef<string | null>(null);
   const stationRef = useRef(station);
   const startedRef = useRef(0);
   const recordingRef = useRef(false);
@@ -532,6 +590,22 @@ export function Deck() {
           setMusicLightsEnabled(parsedCfg.enabled);
         }
       }
+
+      const savedSpecJson = window.localStorage.getItem("outlawz_spectrum_config");
+      if (savedSpecJson) {
+        const pSpec = JSON.parse(savedSpecJson) as Partial<SpectrumConfig>;
+        setSpectrumConfig((prev) => ({
+          thickness: typeof pSpec.thickness === "number" ? Math.max(0.4, Math.min(1.65, pSpec.thickness)) : prev.thickness,
+          shape: pSpec.shape ?? prev.shape,
+          mirrorStyle: pSpec.mirrorStyle ?? prev.mirrorStyle,
+          layerBeats: {
+            bass: pSpec.layerBeats?.bass ?? prev.layerBeats.bass,
+            mid: pSpec.layerBeats?.mid ?? prev.layerBeats.mid,
+            high: pSpec.layerBeats?.high ?? prev.layerBeats.high,
+          },
+          discoEnv: typeof pSpec.discoEnv === "boolean" ? pSpec.discoEnv : prev.discoEnv,
+        }));
+      }
     } catch {
       // Ignore storage access errors
     }
@@ -570,10 +644,20 @@ export function Deck() {
       window.localStorage.setItem("outlawz_sched_fmt", scheduleFormat);
       window.localStorage.setItem("outlawz_music_lights", String(musicLightsEnabled));
       window.localStorage.setItem("outlawz_lighting_config", JSON.stringify(lightingConfig));
+      window.localStorage.setItem("outlawz_spectrum_config", JSON.stringify(spectrumConfig));
     } catch {
       // Ignore
     }
-  }, [autoSplitTracks, autoSaveTarget, scheduleStart, scheduleStop, scheduleFormat, musicLightsEnabled, lightingConfig]);
+  }, [
+    autoSplitTracks,
+    autoSaveTarget,
+    scheduleStart,
+    scheduleStop,
+    scheduleFormat,
+    musicLightsEnabled,
+    lightingConfig,
+    spectrumConfig,
+  ]);
 
   useEffect(() => {
     recordModeRef.current = recordMode;
@@ -587,6 +671,10 @@ export function Deck() {
     musicLightsEnabledRef.current = musicLightsEnabled;
     lightingConfigRef.current = { ...lightingConfig, enabled: musicLightsEnabled };
   }, [musicLightsEnabled, lightingConfig]);
+
+  useEffect(() => {
+    spectrumConfigRef.current = spectrumConfig;
+  }, [spectrumConfig]);
 
   useEffect(() => {
     autoSplitTracksRef.current = autoSplitTracks;
@@ -742,6 +830,10 @@ export function Deck() {
           bytes: finalBlob.size,
           tracks: [{ t: 0, title: songTitle }],
           mediaType,
+          bpm: detectedBpm,
+          lightingPreset: lightingConfigRef.current.preset,
+          vizMode,
+          bitrate: current.bitrate,
         };
         await saveTake(meta, finalBlob);
         setTakes(await listTakes());
@@ -788,58 +880,157 @@ export function Deck() {
     }
   }
 
-  // Poll now playing (5s cadence when recording with auto-split enabled, 15s otherwise)
+  // Poll live stream metadata (Icecast JSON -> ICY StreamTitle fallback) + album artwork
   useEffect(() => {
     let alive = true;
-    const pull = async () => {
-      try {
-        const title = await fetchNowPlaying(stationRef.current.statusUrl);
-        if (!alive) return;
-        setNowPlaying(title);
-        nowPlayingRef.current = title;
-        if (recordingRef.current && title) {
-          const list = tracksRef.current;
-          const last = list[list.length - 1];
-          if (!last || last.title !== title) {
-            // Auto-save previous completed song separately if Auto-Split is active
-            if (last && autoSplitTracksRef.current) {
-              if (recordModeRef.current === "audio" && captureRef.current?.flushSegment) {
-                const seg = captureRef.current.flushSegment();
-                if (seg && seg.bytes > 0) {
-                  void saveSeparatedSongRef.current(last.title, seg.blob, seg.startedAt, seg.endedAt, "audio");
-                }
-              } else if (recordModeRef.current === "video" && captureRef.current?.splitVideo) {
-                captureRef.current.splitVideo(last.title);
-              }
+
+    const applyTrackChange = (title: string) => {
+      if (!recordingRef.current || !title) return;
+      const list = tracksRef.current;
+      const last = list[list.length - 1];
+      if (!last || last.title !== title) {
+        if (last && autoSplitTracksRef.current) {
+          if (recordModeRef.current === "audio" && captureRef.current?.flushSegment) {
+            const seg = captureRef.current.flushSegment();
+            if (seg && seg.bytes > 0) {
+              void saveSeparatedSongRef.current(last.title, seg.blob, seg.startedAt, seg.endedAt, "audio");
             }
-            const mark = { t: Math.max(0, Date.now() - startedRef.current), title };
-            list.push(mark);
-            setTrackLog([...list]);
-            const splitNote = autoSplitTracksRef.current && last
-              ? ` ◀ AUTO-SAVING: "${last.title}"`
-              : "";
-            appendLog(`TRACK_DETECTED: ${title}${splitNote}`);
+          } else if (recordModeRef.current === "video" && captureRef.current?.splitVideo) {
+            captureRef.current.splitVideo(last.title);
           }
         }
-      } catch {
-        if (alive) {
-          setNowPlaying(null);
-          nowPlayingRef.current = null;
-        }
+        const mark = { t: Math.max(0, Date.now() - startedRef.current), title };
+        list.push(mark);
+        setTrackLog([...list]);
+        const splitNote = autoSplitTracksRef.current && last
+          ? ` ◀ AUTO-SAVING: "${last.title}"`
+          : "";
+        appendLog(`TRACK_DETECTED: ${title}${splitNote}`);
       }
     };
-    void pull();
-    const intervalMs = recording && autoSplitTracks ? 5000 : 15000;
-    const id = window.setInterval(() => void pull(), intervalMs);
+
+    const pull = async (target?: Station, manual = false) => {
+      const activeStation = target ?? stationRef.current;
+      const reqId = ++metadataReqSeqRef.current;
+      if (manual) setMetadataRefreshing(true);
+
+      let resolved: LiveMetadataResponse | null = null;
+      try {
+        resolved = await getLiveStreamMetadata({
+          data: {
+            statusUrl: activeStation.statusUrl,
+            streamUrl: activeStation.streamUrl,
+            stationName: activeStation.name,
+          },
+        });
+      } catch {
+        // Fallback directly to browser-side Icecast JSON + iTunes lookup
+        try {
+          const fallback = await fetchIcecastStatus(activeStation.statusUrl, activeStation.streamUrl);
+          if (fallback) {
+            const parsed = parseTrackMeta(fallback.rawTitle);
+            let artUrl: string | null = null;
+            if (fallback.rawTitle) {
+              artUrl = await fetchAlbumArtwork(parsed.searchQuery, parsed.cleanArtist);
+            }
+            resolved = {
+              rawTitle: fallback.rawTitle,
+              artist: fallback.rawTitle ? parsed.artist : activeStation.name,
+              title: fallback.rawTitle ? parsed.title : "Live Stream Standby",
+              albumArtUrl: artUrl,
+              artworkSource: artUrl ? "itunes" : "none",
+              listeners: fallback.listeners,
+              listenerPeak: fallback.listenerPeak,
+              bitrate: fallback.bitrate,
+              genre: fallback.genre,
+              serverName: fallback.serverName ?? activeStation.name,
+              metadataUpdated: fallback.metadataUpdated,
+              source: fallback.source,
+              fetchedAt: Date.now(),
+            };
+          }
+        } catch {
+          resolved = null;
+        }
+      }
+
+      if (!alive || reqId !== metadataReqSeqRef.current || activeStation.id !== stationRef.current.id) {
+        if (alive && manual && reqId === metadataReqSeqRef.current) setMetadataRefreshing(false);
+        return;
+      }
+
+      if (!resolved || (resolved.source === "unavailable" && !resolved.rawTitle)) {
+        setMetadataSyncError(true);
+        if (manual) {
+          setMetadataRefreshing(false);
+          appendLog(`METADATA_SYNC_WARN: ${activeStation.name}`);
+        }
+        return;
+      }
+
+      setMetadataSyncError(false);
+      setLiveMeta(resolved);
+      liveMetaRef.current = resolved;
+
+      const title = resolved.rawTitle;
+      setNowPlaying(title);
+      nowPlayingRef.current = title;
+
+      if (title && resolved.albumArtUrl) {
+        setAutoArtworkUrl(resolved.albumArtUrl);
+        trackArtworkMapRef.current[title] = resolved.albumArtUrl;
+        if (lastLoggedArtworkTrackRef.current !== title) {
+          lastLoggedArtworkTrackRef.current = title;
+          appendLog(`ARTWORK_FOUND [${resolved.artworkSource.toUpperCase()}]: ${resolved.artist}`);
+        }
+      } else if (!title) {
+        setAutoArtworkUrl(null);
+      }
+
+      if (title) {
+        applyTrackChange(title);
+      }
+      if (manual) {
+        setMetadataRefreshing(false);
+        appendLog(`METADATA_REFRESHED: ${title ?? activeStation.name}`);
+      }
+    };
+
+    pullMetadataRef.current = pull;
+    void pull(stationRef.current, false);
+    const intervalMs = recording && autoSplitTracks ? 5000 : 10000;
+    const id = window.setInterval(() => void pull(stationRef.current, false), intervalMs);
     return () => {
       alive = false;
+      pullMetadataRef.current = null;
       window.clearInterval(id);
     };
   }, [stationId, recording, autoSplitTracks]);
 
-  // Automatic Artwork Lookup via iTunes API
+  // Client-side Artwork fallback when live metadata payload has a track without cover art
   useEffect(() => {
     let alive = true;
+    if (!nowPlaying) {
+      setAutoArtworkUrl(null);
+      setArtworkLoading(false);
+      return;
+    }
+
+    const currentMeta = liveMetaRef.current;
+    if (currentMeta?.rawTitle === nowPlaying && currentMeta.albumArtUrl) {
+      setAutoArtworkUrl(currentMeta.albumArtUrl);
+      trackArtworkMapRef.current[nowPlaying] = currentMeta.albumArtUrl;
+      setArtworkLoading(false);
+      return;
+    }
+
+    const cached = trackArtworkMapRef.current[nowPlaying];
+    if (cached) {
+      setAutoArtworkUrl(cached);
+      setArtworkLoading(false);
+      return;
+    }
+
     const meta = parseTrackMeta(nowPlaying);
     if (!meta.searchQuery || meta.searchQuery === "OutLawZ Cyber Beats") {
       setAutoArtworkUrl(null);
@@ -847,11 +1038,17 @@ export function Deck() {
     }
 
     setArtworkLoading(true);
-    void fetchAlbumArtwork(meta.searchQuery)
+    void fetchAlbumArtwork(meta.searchQuery, meta.cleanArtist)
       .then((artUrl) => {
         if (!alive) return;
         setAutoArtworkUrl(artUrl);
-        if (artUrl) appendLog(`ARTWORK_FOUND: ${meta.artist}`);
+        if (artUrl) {
+          trackArtworkMapRef.current[nowPlaying] = artUrl;
+          if (lastLoggedArtworkTrackRef.current !== nowPlaying) {
+            lastLoggedArtworkTrackRef.current = nowPlaying;
+            appendLog(`ARTWORK_FOUND: ${meta.artist}`);
+          }
+        }
       })
       .catch(() => {
         if (alive) setAutoArtworkUrl(null);
@@ -867,6 +1064,7 @@ export function Deck() {
 
   // Load image object for canvas rendering with priority: Custom > Auto > None & cache per-track artwork
   useEffect(() => {
+    let active = true;
     const activeUrl = customArtworkUrl || autoArtworkUrl;
     if (nowPlaying && activeUrl) {
       trackArtworkMapRef.current[nowPlaying] = activeUrl;
@@ -878,12 +1076,16 @@ export function Deck() {
 
     const img = new Image();
     img.crossOrigin = "anonymous";
-    img.src = activeUrl;
     img.onload = () => {
-      artworkImgRef.current = img;
+      if (active) artworkImgRef.current = img;
     };
     img.onerror = () => {
-      artworkImgRef.current = null;
+      if (active) artworkImgRef.current = null;
+    };
+    img.src = activeUrl;
+
+    return () => {
+      active = false;
     };
   }, [nowPlaying, customArtworkUrl, autoArtworkUrl]);
 
@@ -1148,6 +1350,7 @@ export function Deck() {
         visualizerEnabled: visualizerEnabledRef.current,
         musicLightsEnabled: musicLightsEnabledRef.current,
         lightingConfig: lightingConfigRef.current,
+        spectrumConfig: spectrumConfigRef.current,
         theme,
         vizMode,
         artist: parsed.artist,
@@ -1658,6 +1861,10 @@ export function Deck() {
         bytes: blobToSave.size,
         tracks: pending.tracks,
         mediaType: pending.mediaType,
+        bpm: detectedBpm,
+        lightingPreset: lightingConfigRef.current.preset,
+        vizMode,
+        bitrate: station.bitrate,
       };
       await saveTake(meta, blobToSave);
       setPending({ ...pending, kept: true, bytes: blobToSave.size });
@@ -2109,7 +2316,33 @@ export function Deck() {
     },
   }[theme];
 
-  const parsedMeta = parseTrackMeta(nowPlaying ?? station.name);
+  const parsedMeta = nowPlaying
+    ? parseTrackMeta(nowPlaying)
+    : {
+        raw: "",
+        artist: station.name,
+        title: metadataSyncError ? "Metadata Feed Reconnecting..." : "Waiting for Live Track...",
+        searchQuery: "",
+        cleanArtist: "",
+        cleanTitle: "",
+      };
+  const liveBitrate = liveMeta?.bitrate || station.bitrate;
+  const activeArtworkUrl = customArtworkUrl || autoArtworkUrl || activeLogoUrl;
+  const metaSourceLabel =
+    liveMeta?.source === "icecast-json"
+      ? "ICECAST JSON"
+      : liveMeta?.source === "icy-stream"
+      ? "ICY STREAM"
+      : metadataSyncError
+      ? "SYNC RETRY"
+      : "CONNECTING";
+  const lastMetaRefreshLabel = liveMeta?.fetchedAt
+    ? new Date(liveMeta.fetchedAt).toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      })
+    : null;
 
   return (
     <div
@@ -2211,6 +2444,25 @@ export function Deck() {
             <button
               type="button"
               onClick={() => {
+                setActiveTab("social");
+                if (soundFx) playCyberSfx("click");
+              }}
+              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-[2px] font-bold tracking-wider transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === "social"
+                  ? `${themeClasses.accentBg} text-black`
+                  : "text-muted hover:text-white"
+              }`}
+              suppressHydrationWarning
+            >
+              <Share2 className="h-3 w-3" />
+              <span>SOCIAL PUBLISH</span>
+              {takes.length > 0 && (
+                <span className="ml-0.5 text-[10px] opacity-80 tabular-nums">({takes.length})</span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 setActiveTab("settings");
                 if (soundFx) playCyberSfx("click");
               }}
@@ -2227,6 +2479,20 @@ export function Deck() {
           </nav>
         </div>
       </header>
+
+      {/* SOCIAL PUBLISH & BUFFER SCHEDULER TAB */}
+      {activeTab === "social" && (
+        <SocialStudio
+          takes={takes}
+          onTakesUpdated={async () => {
+            setTakes(await listTakes());
+          }}
+          preselectedTakeIds={publishPreselectIds}
+          theme={theme}
+          activeLogoUrl={activeLogoUrl}
+          onLog={appendLog}
+        />
+      )}
 
       {/* SETTINGS TAB: All Theme, Logo, Background, Audio Engine, Limit, Direct Sink, Custom Feed & Artwork Controls */}
       {activeTab === "settings" && (
@@ -2301,9 +2567,11 @@ export function Deck() {
               </div>
             </div>
 
-            {/* Custom Background Image */}
+            {/* Custom Background Image + Quick OutLawZ HUD Backdrops */}
             <div className="pt-3 border-t border-white/10">
-              <p className="font-tech text-xs text-muted mb-2 uppercase tracking-wider">Custom Battlestation Background Image</p>
+              <p className="font-tech text-xs text-muted mb-2 uppercase tracking-wider">
+                Studio Backdrop Image & OutLawZ HUD Wallpapers
+              </p>
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
@@ -2323,6 +2591,35 @@ export function Deck() {
                     <span>CLEAR BG</span>
                   </button>
                 )}
+              </div>
+
+              <div className="mt-3 grid grid-cols-3 sm:grid-cols-6 gap-2">
+                {STUDIO_BACKDROP_PRESETS.map((bg) => (
+                  <button
+                    key={bg.id}
+                    type="button"
+                    onClick={() => {
+                      setCustomBgUrl(bg.src);
+                      try {
+                        window.localStorage.setItem("outlawz_custom_bg", bg.src);
+                      } catch {
+                        // Ignore
+                      }
+                      if (soundFx) playCyberSfx("click");
+                      appendLog(`STUDIO_BACKDROP: ${bg.label.toUpperCase()}`);
+                    }}
+                    className={`flex flex-col items-center gap-1 p-1 rounded border transition-all ${
+                      customBgUrl === bg.src
+                        ? `${themeClasses.accentBorder} bg-white/10`
+                        : "border-white/10 bg-black/40 hover:border-white/30"
+                    }`}
+                  >
+                    <img src={bg.src} alt={bg.label} className="h-9 w-full object-cover rounded-[2px]" />
+                    <span className="font-tech text-[9px] text-white/80 truncate w-full text-center">
+                      {bg.label}
+                    </span>
+                  </button>
+                ))}
               </div>
 
               {customBgUrl && (
@@ -2941,8 +3238,14 @@ export function Deck() {
                       if (item.id === station.id) return;
                       if (soundFx) playCyberSfx("click");
                       setStationId(item.id);
+                      setLiveMeta(null);
+                      liveMetaRef.current = null;
+                      setMetadataSyncError(false);
                       setNowPlaying(null);
                       nowPlayingRef.current = null;
+                      setAutoArtworkUrl(null);
+                      artworkImgRef.current = null;
+                      lastLoggedArtworkTrackRef.current = null;
                       if (listening) {
                         stopMonitor();
                         void startMonitor(item).catch(() => {
@@ -2981,64 +3284,111 @@ export function Deck() {
             <section className={`rounded border p-3 flex flex-col gap-2.5 ${themeClasses.panelBg}`} suppressHydrationWarning>
               {/* Stage Top Header: Track Meta + Record Controls */}
               <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 border-b border-[#334155] pb-2.5">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="bg-red-500/15 border border-red-500 text-red-400 text-[10px] font-tech font-bold uppercase px-1.5 py-0.5 rounded-[2px]">
-                      ON AIR
-                    </span>
-                    <span className="font-tech text-[11px] text-muted">SIGNAL 100% // {station.name}</span>
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  {/* Live Album Art Cover */}
+                  <div className="relative h-16 w-16 sm:h-[76px] sm:w-[76px] shrink-0 rounded-[3px] border border-[#334155] bg-[#090c10] overflow-hidden">
+                    <img
+                      src={activeArtworkUrl}
+                      alt={nowPlaying ? `${parsedMeta.artist} - ${parsedMeta.title} cover art` : `${station.name} artwork`}
+                      className="h-full w-full object-cover"
+                    />
+                    {(artworkLoading || metadataRefreshing) && (
+                      <div className="absolute inset-0 bg-black/55 flex items-center justify-center">
+                        <RefreshCw className="h-4 w-4 text-white animate-spin" />
+                      </div>
+                    )}
+                    {liveMeta?.albumArtUrl && !customArtworkUrl && (
+                      <span
+                        className="absolute bottom-0 right-0 bg-black/80 px-1 py-0.5 font-tech text-[8px] font-bold uppercase tracking-wider text-emerald-400 border-tl border-[#334155]"
+                        title={`Album art loaded via ${liveMeta.artworkSource}`}
+                      >
+                        ART
+                      </span>
+                    )}
                   </div>
 
-                  <h2 className="mt-1 font-syne text-2xl sm:text-[1.75rem] font-extrabold tracking-tight text-white leading-tight truncate">
-                    {parsedMeta.title || (nowPlaying ?? "Waiting for broadcast metadata...")}
-                  </h2>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="bg-red-500/15 border border-red-500 text-red-400 text-[10px] font-tech font-bold uppercase px-1.5 py-0.5 rounded-[2px]">
+                        ON AIR
+                      </span>
+                      <span className="font-tech text-[11px] text-muted">
+                        {metaSourceLabel} // {liveMeta?.serverName || station.name}
+                      </span>
+                      {typeof liveMeta?.listeners === "number" && (
+                        <span className="inline-flex items-center gap-1 font-tech text-[11px] text-slate-300 tabular-nums">
+                          <Users className="h-3 w-3 text-emerald-400" />
+                          <span>{liveMeta.listeners} listeners</span>
+                        </span>
+                      )}
+                    </div>
 
-                  <p className={`font-tech text-xs sm:text-sm font-bold ${themeClasses.accentText} mt-0.5 truncate`}>
-                    {parsedMeta.artist}
-                  </p>
+                    <h2 className="mt-1 font-syne text-xl sm:text-[1.7rem] font-extrabold tracking-tight text-white leading-tight truncate" title={parsedMeta.title}>
+                      {parsedMeta.title}
+                    </h2>
 
-                  <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-tech text-muted">
-                    <span>{station.bitrate} kbps Icecast MP3</span>
-                    <span>•</span>
-                    <span>Peak: {peakDb}</span>
-                    <span>•</span>
-                    <span className={agcEnabled ? "text-emerald-400" : "text-slate-500"}>
-                      AGC: {agcEnabled ? `${agcGainDb >= 0 ? "+" : ""}${agcGainDb.toFixed(1)} dB` : "BYPASS"}
-                    </span>
+                    <p className={`font-tech text-xs sm:text-sm font-bold ${themeClasses.accentText} mt-0.5 truncate`} title={parsedMeta.artist}>
+                      {parsedMeta.artist}
+                    </p>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDetailsExpanded((prev) => !prev);
-                        if (soundFx) playCyberSfx("click");
-                      }}
-                      aria-expanded={detailsExpanded}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border text-[10px] font-bold transition-colors ${
-                        detailsExpanded
-                          ? themeClasses.badgeBg
-                          : "border-[#334155] bg-[#090c10] text-slate-200 hover:border-slate-400"
-                      }`}
-                      suppressHydrationWarning
-                    >
-                      <Server className="h-2.5 w-2.5" />
-                      <span>{detailsExpanded ? "COLLAPSE DETAILS" : "EXPAND DETAILS"}</span>
-                      {detailsExpanded ? <ChevronUp className="h-2.5 w-2.5" /> : <ChevronDown className="h-2.5 w-2.5" />}
-                    </button>
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-tech text-muted">
+                      <span className="tabular-nums">{liveBitrate} kbps Icecast MP3</span>
+                      <span>•</span>
+                      <span className="tabular-nums">Peak: {peakDb}</span>
+                      <span>•</span>
+                      <span className={agcEnabled ? "text-emerald-400 tabular-nums" : "text-slate-500"}>
+                        AGC: {agcEnabled ? `${agcGainDb >= 0 ? "+" : ""}${agcGainDb.toFixed(1)} dB` : "BYPASS"}
+                      </span>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (soundFx) playCyberSfx("click");
-                        const url = getYouTubeSearchUrl(parsedMeta.artist, parsedMeta.title);
-                        window.open(url, "_blank", "noopener,noreferrer");
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border border-[#334155] bg-[#090c10] text-red-400 hover:border-red-500/60 text-[10px] font-bold transition-colors"
-                      title="Search this track on YouTube"
-                      suppressHydrationWarning
-                    >
-                      <ExternalLink className="h-2.5 w-2.5" />
-                      <span>YOUTUBE SEARCH</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (soundFx) playCyberSfx("click");
+                          void pullMetadataRef.current?.(stationRef.current, true);
+                        }}
+                        disabled={metadataRefreshing}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border border-[#334155] bg-[#090c10] text-slate-200 hover:border-slate-400 text-[10px] font-bold transition-colors disabled:opacity-60"
+                        title={lastMetaRefreshLabel ? `Last synced ${lastMetaRefreshLabel}` : "Fetch latest live stream metadata"}
+                        suppressHydrationWarning
+                      >
+                        <RefreshCw className={`h-2.5 w-2.5 ${metadataRefreshing ? "animate-spin" : ""}`} />
+                        <span>{metadataRefreshing ? "SYNCING" : "REFRESH META"}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDetailsExpanded((prev) => !prev);
+                          if (soundFx) playCyberSfx("click");
+                        }}
+                        aria-expanded={detailsExpanded}
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border text-[10px] font-bold transition-colors ${
+                          detailsExpanded
+                            ? themeClasses.badgeBg
+                            : "border-[#334155] bg-[#090c10] text-slate-200 hover:border-slate-400"
+                        }`}
+                        suppressHydrationWarning
+                      >
+                        <Server className="h-2.5 w-2.5" />
+                        <span>{detailsExpanded ? "COLLAPSE DETAILS" : "EXPAND DETAILS"}</span>
+                        {detailsExpanded ? <ChevronUp className="h-2.5 w-2.5" /> : <ChevronDown className="h-2.5 w-2.5" />}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (soundFx) playCyberSfx("click");
+                          const url = getYouTubeSearchUrl(parsedMeta.artist, parsedMeta.title);
+                          window.open(url, "_blank", "noopener,noreferrer");
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border border-[#334155] bg-[#090c10] text-red-400 hover:border-red-500/60 text-[10px] font-bold transition-colors"
+                        title="Search this track on YouTube"
+                        suppressHydrationWarning
+                      >
+                        <ExternalLink className="h-2.5 w-2.5" />
+                        <span>YOUTUBE SEARCH</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -3133,19 +3483,25 @@ export function Deck() {
                   <div className="rounded-[2px] border border-[#334155] bg-[#11141a] p-2.5">
                     <div className="flex items-center gap-1.5 text-muted text-[10px] uppercase tracking-wider mb-1">
                       <Gauge className="h-3 w-3" style={{ color: themeClasses.hex }} />
-                      <span>STREAM & CAPTURE BITRATE</span>
+                      <span>STREAM & LISTENERS</span>
                     </div>
-                    <p className="text-white font-bold">{station.bitrate} kbps Broadcast</p>
-                    <p className="text-muted text-[11px] mt-0.5">Rec Target: {activeRecordingBitrate}</p>
+                    <p className="text-white font-bold tabular-nums">
+                      {liveBitrate} kbps • {liveMeta?.listeners ?? "—"} Live
+                    </p>
+                    <p className="text-muted text-[11px] mt-0.5 tabular-nums">
+                      Peak: {liveMeta?.listenerPeak ?? "—"} • Rec: {activeRecordingBitrate}
+                    </p>
                   </div>
 
                   <div className="rounded-[2px] border border-[#334155] bg-[#11141a] p-2.5">
                     <div className="flex items-center gap-1.5 text-muted text-[10px] uppercase tracking-wider mb-1">
                       <Cpu className="h-3 w-3" style={{ color: themeClasses.hex }} />
-                      <span>CODEC INFORMATION</span>
+                      <span>CODEC & GENRE</span>
                     </div>
                     <p className="text-white font-bold truncate">{recordMode === "video" ? "VP9 / H.264 + Opus" : "MPEG-1 Layer 3 (MP3)"}</p>
-                    <p className="text-muted text-[11px] mt-0.5 truncate" title={activeCodecLabel}>{activeCodecLabel}</p>
+                    <p className="text-muted text-[11px] mt-0.5 truncate" title={liveMeta?.genre || activeCodecLabel}>
+                      {liveMeta?.genre || activeCodecLabel}
+                    </p>
                   </div>
 
                   <div className="rounded-[2px] border border-[#334155] bg-[#11141a] p-2.5">
@@ -3162,13 +3518,13 @@ export function Deck() {
                   <div className="rounded-[2px] border border-[#334155] bg-[#11141a] p-2.5">
                     <div className="flex items-center gap-1.5 text-muted text-[10px] uppercase tracking-wider mb-1">
                       <SlidersHorizontal className="h-3 w-3" style={{ color: themeClasses.hex }} />
-                      <span>DSP ENGINE & METADATA NODE</span>
+                      <span>LIVE METADATA & ARTWORK</span>
                     </div>
-                    <p className="text-white font-bold">
-                      {new Intl.NumberFormat("en-US").format(sampleRate)} Hz • AGC {agcEnabled ? agcMode.toUpperCase() : "OFF"}
+                    <p className="text-white font-bold truncate">
+                      {metaSourceLabel} • ART: {customArtworkUrl ? "CUSTOM" : (liveMeta?.artworkSource ?? "none").toUpperCase()}
                     </p>
                     <p className="text-muted text-[11px] mt-0.5 truncate" title={statusNode.host}>
-                      ICY Node: {statusNode.host}
+                      {lastMetaRefreshLabel ? `Synced ${lastMetaRefreshLabel}` : `ICY: ${statusNode.host}`} • AGC {agcEnabled ? agcMode.toUpperCase() : "OFF"}
                     </p>
                   </div>
                 </div>
@@ -3307,7 +3663,8 @@ export function Deck() {
 
                     {(
                       [
-                        { id: "spectrum", label: "SPECTRUM" },
+                        { id: "spectrum", label: "3-LAYER MIRROR" },
+                        { id: "tron-disco", label: "LED LIGHT TRON" },
                         { id: "oscilloscope", label: "LASER WAVE" },
                         { id: "reactor", label: "REACTOR RADAR" },
                         { id: "retro-leds", label: "RETRO LEDS" },
@@ -3363,6 +3720,22 @@ export function Deck() {
                     >
                       <Sparkles className="h-2.5 w-2.5" />
                       <span>LIGHTS {musicLightsEnabled ? "ON" : "OFF"}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSpectrumConfig((prev) => ({ ...prev, discoEnv: !prev.discoEnv }));
+                        if (soundFx) playCyberSfx("click");
+                      }}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border font-bold transition-colors whitespace-nowrap ${
+                        spectrumConfig.discoEnv
+                          ? "border-cyan-400/70 bg-cyan-950/50 text-cyan-300"
+                          : "border-[#334155] bg-[#0c0f14] text-muted hover:text-white"
+                      }`}
+                      suppressHydrationWarning
+                    >
+                      <span>DISCO + TRON ENV: {spectrumConfig.discoEnv ? "ON" : "OFF"}</span>
                     </button>
 
                     <span className="text-slate-600 hidden sm:inline">|</span>
@@ -3433,6 +3806,117 @@ export function Deck() {
                       />
                       <span className="text-white tabular-nums w-7 text-right">
                         {Math.round(lightingConfig.cyberGlow * 100)}%
+                      </span>
+                    </label>
+                  </div>
+                </div>
+
+                {/* 3-LAYER BEAT MIRROR SPECTRUM CONTROLS (THICKNESS, LINE SHAPE, MIRROR STYLE & BEAT LAYERS) */}
+                <div
+                  aria-label="Spectrum Shape & 3-Layer Beat Controls"
+                  className="px-2.5 py-1.5 bg-[#07090d] border-b border-[#334155] flex flex-wrap items-center justify-between gap-2 font-tech text-[10px]"
+                  suppressHydrationWarning
+                >
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="text-slate-400 mr-1">SHAPE:</span>
+                    {(
+                      [
+                        { id: "bars", label: "BARS" },
+                        { id: "rounded", label: "ROUNDED" },
+                        { id: "led-blocks", label: "LED BLOCKS" },
+                        { id: "neon-lines", label: "NEON LINES" },
+                        { id: "mirror-wave", label: "MIRROR WAVE" },
+                      ] as Array<{ id: SpectrumShape; label: string }>
+                    ).map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => {
+                          setSpectrumConfig((prev) => ({ ...prev, shape: s.id }));
+                          if (soundFx) playCyberSfx("click");
+                        }}
+                        className={`px-1.5 py-0.5 rounded-[2px] border transition-colors whitespace-nowrap ${
+                          spectrumConfig.shape === s.id
+                            ? themeClasses.badgeBg
+                            : "border-[#334155] bg-[#0c0f14] text-muted hover:text-white"
+                        }`}
+                        suppressHydrationWarning
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+
+                    <span className="text-slate-600 mx-1">|</span>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSpectrumConfig((prev) => ({
+                          ...prev,
+                          mirrorStyle: prev.mirrorStyle === "dual-equal" ? "tunnel-center" : "dual-equal",
+                        }));
+                        if (soundFx) playCyberSfx("click");
+                      }}
+                      className="px-2 py-0.5 rounded-[2px] border border-[#334155] bg-[#0c0f14] text-white font-bold hover:border-white/50 whitespace-nowrap"
+                      suppressHydrationWarning
+                    >
+                      MIRROR: {spectrumConfig.mirrorStyle === "tunnel-center" ? "3D TUNNEL" : "EQUAL DUAL"}
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1">
+                      <span className="text-slate-400">LAYERS:</span>
+                      {(
+                        [
+                          { key: "bass", label: "L1 KICK" },
+                          { key: "mid", label: "L2 GROOVE" },
+                          { key: "high", label: "L3 SHIMMER" },
+                        ] as const
+                      ).map((l) => {
+                        const active = spectrumConfig.layerBeats[l.key];
+                        return (
+                          <button
+                            key={l.key}
+                            type="button"
+                            onClick={() => {
+                              setSpectrumConfig((prev) => ({
+                                ...prev,
+                                layerBeats: { ...prev.layerBeats, [l.key]: !prev.layerBeats[l.key] },
+                              }));
+                              if (soundFx) playCyberSfx("click");
+                            }}
+                            className={`px-1.5 py-0.5 rounded-[2px] border transition-colors whitespace-nowrap ${
+                              active
+                                ? "border-emerald-500/60 bg-emerald-950/40 text-emerald-300 font-bold"
+                                : "border-[#334155] bg-[#0c0f14] text-slate-500"
+                            }`}
+                            suppressHydrationWarning
+                          >
+                            {l.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <label className="flex items-center gap-1.5 text-muted">
+                      <span>THICKNESS</span>
+                      <input
+                        type="range"
+                        min="0.4"
+                        max="1.65"
+                        step="0.05"
+                        value={spectrumConfig.thickness}
+                        onChange={(e) =>
+                          setSpectrumConfig((prev) => ({ ...prev, thickness: parseFloat(e.target.value) }))
+                        }
+                        className={`h-1 w-16 cursor-pointer ${themeClasses.sliderClass}`}
+                        style={{ accentColor: themeClasses.hex }}
+                        aria-label="Spectrum Bar Thickness"
+                        suppressHydrationWarning
+                      />
+                      <span className="text-white tabular-nums w-8 text-right">
+                        {spectrumConfig.thickness.toFixed(2)}x
                       </span>
                     </label>
                   </div>
@@ -3565,19 +4049,38 @@ export function Deck() {
 
                 {/* Now Playing Mini Card */}
                 <div className="flex items-center gap-2.5 rounded-[3px] border border-[#334155] bg-[#090c10] p-1.5">
-                  <img
-                    src={customArtworkUrl || autoArtworkUrl || activeLogoUrl}
-                    alt={parsedMeta.title}
-                    className="h-11 w-11 rounded-[2px] object-cover border border-[#334155] shrink-0 bg-black"
-                  />
+                  <div className="relative h-12 w-12 rounded-[2px] overflow-hidden border border-[#334155] shrink-0 bg-black">
+                    <img
+                      src={activeArtworkUrl}
+                      alt={parsedMeta.title}
+                      className="h-full w-full object-cover"
+                    />
+                    {(artworkLoading || metadataRefreshing) && (
+                      <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
+                        <RefreshCw className="h-3 w-3 text-white animate-spin" />
+                      </div>
+                    )}
+                  </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-[9px] uppercase tracking-wider text-slate-500">NOW BROADCASTING</p>
-                    <p className="text-xs font-bold text-white truncate">
-                      {parsedMeta.title || station.name}
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[9px] uppercase tracking-wider text-slate-500">NOW BROADCASTING</p>
+                      <span className="text-[9px] uppercase text-emerald-400 tabular-nums">
+                        {typeof liveMeta?.listeners === "number" ? `${liveMeta.listeners} LIVE` : metaSourceLabel}
+                      </span>
+                    </div>
+                    <p className="text-xs font-bold text-white truncate" title={parsedMeta.title}>
+                      {parsedMeta.title}
                     </p>
-                    <p className={`text-[11px] font-bold truncate ${themeClasses.accentText}`}>
-                      {parsedMeta.artist}
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className={`text-[11px] font-bold truncate ${themeClasses.accentText}`} title={parsedMeta.artist}>
+                        {parsedMeta.artist}
+                      </p>
+                      {lastMetaRefreshLabel && (
+                        <span className="text-[9px] text-slate-500 shrink-0 tabular-nums">
+                          {lastMetaRefreshLabel}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -3788,6 +4291,20 @@ export function Deck() {
                         suppressHydrationWarning
                       >
                         <span>{pending.kept ? "ARCHIVED IN VAULT" : "KEEP IN BROWSER"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const targetId = pending.id;
+                          if (!pending.kept) await onKeep();
+                          setPublishPreselectIds([targetId]);
+                          setActiveTab("social");
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/50 bg-cyan-950/30 px-3.5 py-2 text-xs font-bold text-cyan-300 hover:bg-cyan-900/40"
+                        suppressHydrationWarning
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                        <span>PUBLISH</span>
                       </button>
                     </>
                   )}
@@ -4054,6 +4571,20 @@ export function Deck() {
                         >
                           <Download className="h-3.5 w-3.5" />
                           <span>{isVideo ? "VIDEO" : "MP3"}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPublishPreselectIds([take.id]);
+                            setActiveTab("social");
+                            if (soundFx) playCyberSfx("click");
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded border border-cyan-500/40 bg-cyan-950/20 px-2.5 py-1.5 text-cyan-300 hover:bg-cyan-900/40"
+                          suppressHydrationWarning
+                        >
+                          <Share2 className="h-3.5 w-3.5" />
+                          <span>PUBLISH</span>
                         </button>
 
                         {confirmId === take.id ? (

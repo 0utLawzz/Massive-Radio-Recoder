@@ -11,6 +11,7 @@ import * as d3 from "d3";
 export type BattlestationTheme = "gold" | "cyan" | "purple";
 export type VisualizerMode =
   | "spectrum"
+  | "tron-disco"
   | "oscilloscope"
   | "reactor"
   | "retro-leds"
@@ -19,6 +20,33 @@ export type VisualizerMode =
   | "neon-mandala"
   | "vinyl-orbit"
   | "particle-fft";
+
+export type SpectrumShape = "bars" | "rounded" | "led-blocks" | "neon-lines" | "mirror-wave";
+export type SpectrumMirrorStyle = "dual-equal" | "tunnel-center";
+
+export type SpectrumConfig = {
+  thickness: number; // 0.4 .. 1.65
+  shape: SpectrumShape;
+  mirrorStyle: SpectrumMirrorStyle;
+  layerBeats: {
+    bass: boolean; // Layer 1: Sub-Bass Kick Downbeat
+    mid: boolean; // Layer 2: Midrange Groove Off-Beat
+    high: boolean; // Layer 3: Highs Hi-Hat Shimmer
+  };
+  discoEnv: boolean;
+};
+
+export const DEFAULT_SPECTRUM_CONFIG: SpectrumConfig = {
+  thickness: 1.0,
+  shape: "rounded",
+  mirrorStyle: "dual-equal",
+  layerBeats: {
+    bass: true,
+    mid: true,
+    high: true,
+  },
+  discoEnv: true,
+};
 
 export type CompositionTheme = {
   primary: string;
@@ -30,7 +58,14 @@ export type CompositionTheme = {
   bgRgba: string;
 };
 
-export type LightingPreset = "cyber-rgb" | "rack-amber" | "neon-cyan" | "synth-magenta" | "emerald-pulse";
+export type LightingPreset =
+  | "cyber-rgb"
+  | "rack-amber"
+  | "neon-cyan"
+  | "synth-magenta"
+  | "emerald-pulse"
+  | "tron-grid"
+  | "disco-strobe";
 
 export type LightingConfig = {
   enabled: boolean;
@@ -75,6 +110,16 @@ export const LIGHTING_PRESET_INFO: Record<
     swatch: "#10b981",
     colors: ["#10b981", "#34d399", "#059669", "#22c55e", "#06b6d4"],
   },
+  "tron-grid": {
+    label: "Tron LED",
+    swatch: "#38bdf8",
+    colors: ["#00f0ff", "#38bdf8", "#0284c7", "#e0f2fe", "#c026d3"],
+  },
+  "disco-strobe": {
+    label: "Disco Strobe",
+    swatch: "#ff2a51",
+    colors: ["#ff2a51", "#ffe600", "#00f0ff", "#d946ef", "#39ff14"],
+  },
 };
 
 export function resolveLightingBarColor(
@@ -87,6 +132,11 @@ export function resolveLightingBarColor(
   if (preset === "cyber-rgb") {
     const hue = Math.round(((index / Math.max(1, total)) * 300 + phaseShift) % 360);
     return `hsl(${hue}, 96%, ${lightness}%)`;
+  }
+  if (preset === "disco-strobe") {
+    const palette = LIGHTING_PRESET_INFO[preset].colors;
+    const step = Math.floor(phaseShift / 22);
+    return palette[(index + step) % palette.length];
   }
   const palette = LIGHTING_PRESET_INFO[preset].colors;
   return palette[index % palette.length];
@@ -132,6 +182,7 @@ export type RenderCompositionOptions = {
   visualizerEnabled: boolean;
   musicLightsEnabled?: boolean;
   lightingConfig?: LightingConfig;
+  spectrumConfig?: SpectrumConfig;
   theme: BattlestationTheme;
   vizMode: VisualizerMode;
   artist: string;
@@ -227,6 +278,7 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
     visualizerEnabled,
     musicLightsEnabled = true,
     lightingConfig,
+    spectrumConfig,
     theme,
     vizMode,
     artist,
@@ -253,14 +305,31 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
     ...DEFAULT_LIGHTING_CONFIG,
     enabled: musicLightsEnabled,
   };
+  const specCfg: SpectrumConfig = spectrumConfig ?? DEFAULT_SPECTRUM_CONFIG;
   const lightsOn = activeLighting.enabled && musicLightsEnabled;
   const lightIntensity = Math.max(0.1, Math.min(1, activeLighting.intensity));
   const cyberGlowFactor = Math.max(0, Math.min(1, activeLighting.cyberGlow));
   const presetAccent = LIGHTING_PRESET_INFO[activeLighting.preset].swatch;
   const nowMs = Date.now();
   const tempoScale = bpm ? Math.max(0.65, Math.min(1.6, bpm / 120)) : 1;
+  const discoActive = specCfg.discoEnv || vizMode === "tron-disco";
 
-  // 1. Technical Rack Studio Background (deep slate with subtle cyberpunk aura)
+  // Dedicated 3-Layer Beat Signals:
+  // Layer 1 (Bass): Downbeat Kick Impulse
+  // Layer 2 (Mid): Off-Beat / Snare Groove Envelope
+  // Layer 3 (High): 16th-Note Hi-Hat Shimmer
+  const livePhase = isLive ? beatPhase : (nowMs * 0.00085 * tempoScale) % 1;
+  const beat1Kick = isLive
+    ? Math.min(1, kickPulse * 0.85 + bassLevel * 0.45 + Math.pow(Math.max(0, Math.cos(livePhase * Math.PI * 2)), 2) * 0.25)
+    : 0.28 + 0.18 * Math.pow(Math.max(0, Math.cos(livePhase * Math.PI * 2)), 2);
+  const beat2Groove = isLive
+    ? Math.min(1, midLevel * 0.8 + Math.pow(Math.max(0, Math.sin(livePhase * Math.PI * 2)), 2) * 0.42)
+    : 0.22 + 0.16 * Math.pow(Math.max(0, Math.sin(livePhase * Math.PI * 2)), 2);
+  const beat3Shimmer = isLive
+    ? Math.min(1, trebleLevel * 0.85 + Math.pow(Math.abs(Math.sin(livePhase * Math.PI * 4)), 3) * 0.48)
+    : 0.18 + 0.14 * Math.pow(Math.abs(Math.sin(livePhase * Math.PI * 4)), 3);
+
+  // 1. Technical Rack Studio Background (deep slate with Tron/Disco studio illumination)
   ctx.save();
   ctx.fillStyle = "#040507";
   ctx.fillRect(0, 0, width, height);
@@ -293,6 +362,79 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
     ctx.lineTo(width, y);
   }
   ctx.stroke();
+
+  // Disco Club & LED Light Tron Environment (Sweeping Truss Beams + Tron Horizon Grid + Bokeh)
+  if (discoActive && lightsOn) {
+    const beamSweep = Math.sin(livePhase * Math.PI * 2) * 0.34;
+    const beamColors =
+      activeLighting.preset === "tron-grid"
+        ? ["#00f0ff", "#38bdf8", "#c026d3"]
+        : LIGHTING_PRESET_INFO[activeLighting.preset].colors;
+
+    // Sweeping upper truss club spotlights
+    const beamOrigins = [width * 0.16, width * 0.5, width * 0.84];
+    beamOrigins.forEach((bx, bIdx) => {
+      const col = beamColors[bIdx % beamColors.length];
+      const angle = Math.PI / 2 + (bIdx - 1) * 0.24 + beamSweep * (bIdx % 2 === 0 ? 1 : -1);
+      const len = height * 1.1;
+      const spread = 0.11 + beat1Kick * 0.05;
+
+      ctx.save();
+      ctx.globalAlpha = (0.06 + beat2Groove * 0.09) * lightIntensity * (0.4 + cyberGlowFactor * 0.6);
+      const grad = ctx.createLinearGradient(bx, 0, bx + Math.cos(angle) * len, Math.sin(angle) * len);
+      grad.addColorStop(0, col);
+      grad.addColorStop(0.7, `${col}22`);
+      grad.addColorStop(1, "transparent");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(bx, 0);
+      ctx.lineTo(bx + Math.cos(angle - spread) * len, Math.sin(angle - spread) * len);
+      ctx.lineTo(bx + Math.cos(angle + spread) * len, Math.sin(angle + spread) * len);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    });
+
+    // Tron 3D Perspective Floor Grid across lower backdrop
+    const tronHorizonY = height * 0.72;
+    const tronFloorH = height - tronHorizonY;
+    const tronColor = activeLighting.preset === "rack-amber" ? "#ff9900" : "#00f0ff";
+    ctx.save();
+    ctx.strokeStyle = tronColor;
+    ctx.globalAlpha = (0.14 + beat1Kick * 0.18) * lightIntensity;
+    ctx.lineWidth = 1.25;
+    const vanishX = width * 0.5;
+    for (let i = -14; i <= 14; i++) {
+      ctx.beginPath();
+      ctx.moveTo(vanishX + i * 44, tronHorizonY);
+      ctx.lineTo(vanishX + i * 210, height);
+      ctx.stroke();
+    }
+    const scrollFrac = ((nowMs * 0.0014 * tempoScale) % 1);
+    for (let r = 0; r < 6; r++) {
+      const t = Math.pow((r + scrollFrac) / 6, 1.85);
+      const y = tronHorizonY + t * tronFloorH;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Floating mirror-ball / club laser dust bokeh reacting to Layer 3 shimmer beat
+    ctx.save();
+    for (let d = 0; d < 28; d++) {
+      const dx = ((d * 271 + nowMs * (0.018 + (d % 4) * 0.008)) % (width + 80)) - 40;
+      const dy = ((d * 149 + Math.sin(nowMs * 0.001 + d) * 35) % (height * 0.85)) + 30;
+      const col = beamColors[d % beamColors.length];
+      ctx.fillStyle = col;
+      ctx.globalAlpha = (0.15 + beat3Shimmer * 0.45) * lightIntensity;
+      ctx.beginPath();
+      ctx.arc(dx, dy, 1.8 + (d % 3) * 0.9 + beat3Shimmer * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
 
   // Modern Sleek Studio RGB Light Rails along top & bottom edges (controlled by Lighting Controller)
   if (lightsOn) {
@@ -391,43 +533,55 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
   ctx.lineTo(width - margin, height - margin - bracketSize);
   ctx.stroke();
 
-  // 2. Beat-Synced Rotating Vinyl Disc (counter-rotating) + Clockwise Revolving Bidirectional Bars
+  // 2. Beat-Synced Rotating Vinyl Disc (slow rotation + BPM kick pulse) + 3-Layer Beat Mirror Orbit Ring
   const vinylCx = 460;
   const vinylCy = height / 2;
   const vinylRadius = 286;
-  const beatGroove = isLive ? Math.pow(Math.max(0, Math.sin(beatPhase * Math.PI * 2)), 2) : 0;
+  const beatGroove = isLive ? Math.pow(Math.max(0, Math.sin(livePhase * Math.PI * 2)), 2) : 0;
   const kickScale = isLive
-    ? 1 + kickPulse * 0.044 + beatGroove * 0.014 + bassLevel * 0.012
-    : 1 + 0.006 * Math.sin(nowMs * 0.0022);
+    ? 1 + beat1Kick * 0.052 + beatGroove * 0.016 + bassLevel * 0.014
+    : 1 + 0.012 * Math.pow(Math.max(0, Math.cos(livePhase * Math.PI * 2)), 2);
 
   ctx.save();
   ctx.translate(vinylCx, vinylCy);
   ctx.scale(kickScale, kickScale);
 
-  // Bass/Kick Shockwave Halo around Vinyl
-  if (isLive && kickPulse > 0.08) {
+  // 3-Layer Beat Shockwave Halos around Vinyl (Kick, Groove, Shimmer)
+  if (specCfg.layerBeats.bass && beat1Kick > 0.08) {
     ctx.save();
-    ctx.strokeStyle = palette.primary;
-    ctx.globalAlpha = Math.min(0.65, kickPulse * 0.75);
-    ctx.lineWidth = 2 + kickPulse * 4;
+    ctx.strokeStyle = lightsOn ? presetAccent : palette.primary;
+    ctx.globalAlpha = Math.min(0.68, beat1Kick * 0.72);
+    ctx.lineWidth = (2 + beat1Kick * 4) * Math.max(0.6, specCfg.thickness * 0.85);
     ctx.beginPath();
-    ctx.arc(0, 0, vinylRadius + 36 + kickPulse * 72, 0, Math.PI * 2);
+    ctx.arc(0, 0, vinylRadius + 34 + beat1Kick * 76, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
+  if (specCfg.layerBeats.high && beat3Shimmer > 0.14) {
+    ctx.save();
+    ctx.strokeStyle = palette.secondary;
+    ctx.setLineDash([8, 12]);
+    ctx.globalAlpha = Math.min(0.5, beat3Shimmer * 0.55);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, vinylRadius + 86 + beat3Shimmer * 36, livePhase * Math.PI, livePhase * Math.PI + Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
 
-  // Revolving 96-Band Real-Time Audio Spectrum Frequency Bar Analyzer around the Rotating Desk (revolves CLOCKWISE, opposite the disc)
+  // Revolving 96-Band 3-Layer Beat-Assigned Equal Mirror Ring around the Rotating Desk (CLOCKWISE, opposite the disc)
   if (visualizerEnabled) {
     const radialBars = 96;
-    const baseRingR = vinylRadius + 30;
-    const barOrbitAngle = nowMs * 0.00052 * tempoScale + (isLive ? beatPhase * 0.14 : 0);
+    const baseRingR = vinylRadius + 46;
+    const barOrbitAngle = nowMs * 0.00054 * tempoScale + livePhase * 0.18;
     const radialSmooth = getBarSmooth("disc-radial", radialBars);
     const radialPeaks = getBarSmooth("disc-radial-peaks", radialBars);
 
-    // Sleek anchor orbit ring + outer frequency ceiling reference ring
+    // Anchor orbit ring + equal mirror reference rings
     ctx.save();
     ctx.strokeStyle = lightsOn ? presetAccent : isLive ? palette.primary : palette.grid;
-    ctx.globalAlpha = isLive ? 0.42 + kickPulse * 0.35 : 0.26;
+    ctx.globalAlpha = isLive ? 0.45 + beat1Kick * 0.35 : 0.28;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(0, 0, baseRingR, 0, Math.PI * 2);
@@ -437,23 +591,35 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
     ctx.setLineDash([4, 8]);
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(0, 0, baseRingR + 74, 0, Math.PI * 2);
+    ctx.arc(0, 0, baseRingR + 68, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
 
     const innerWavePts: Array<{ x: number; y: number }> = [];
+    const outerWavePts: Array<{ x: number; y: number }> = [];
+    const strokeThick = Math.max(1.4, Math.min(6.4, 3.2 * specCfg.thickness));
+    const discLineCap = specCfg.shape === "rounded" ? "round" : "butt";
 
     for (let i = 0; i < radialBars; i++) {
       const angle = barOrbitAngle + (i / radialBars) * Math.PI * 2 - Math.PI / 2;
-      // Fold spectrum cleanly across 2 symmetric halves around the ring (sub-bass -> highs -> sub-bass)
+      // 3D-Tunnel horizontal symmetry: mirror frequency bands symmetrically around both halves
       const halfCount = radialBars / 2;
       const idxInHalf = i < halfCount ? i : radialBars - 1 - i;
       const norm = idxInHalf / (halfCount - 1);
 
-      const rawEnergy = isLive
+      const rawFreq = isLive
         ? sampleBandEnergy(freqBins, norm, bassLevel, midLevel, kickPulse, beatPhase, tempoScale)
-        : 0.22 + 0.16 * Math.sin(nowMs * 0.0032 + i * 0.28) + 0.08 * Math.cos(nowMs * 0.0052 - i * 0.18);
+        : 0.24 + 0.16 * Math.sin(nowMs * 0.0032 + i * 0.28) + 0.08 * Math.cos(nowMs * 0.0052 - i * 0.18);
+
+      // Assign each frequency band zone to its dedicated beat layer (Bass Kick / Mid Groove / Highs Shimmer)
+      const layerMod =
+        norm < 0.32
+          ? (specCfg.layerBeats.bass ? 0.72 + beat1Kick * 0.42 : 0.3)
+          : norm < 0.68
+          ? (specCfg.layerBeats.mid ? 0.74 + beat2Groove * 0.38 : 0.3)
+          : (specCfg.layerBeats.high ? 0.74 + beat3Shimmer * 0.42 : 0.3);
+      const rawEnergy = Math.min(1, rawFreq * layerMod);
 
       const fallRate = 0.72 + norm * 0.1;
       radialSmooth[i] =
@@ -463,60 +629,93 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
       const energy = radialSmooth[i];
       radialPeaks[i] = energy >= radialPeaks[i] ? energy : Math.max(energy, radialPeaks[i] - 0.011);
 
-      // Dual-sided bars pulsing outward and inward dynamically with audio stream
-      const outLen = 8 + energy * (74 + (isLive ? kickPulse * 28 * tempoScale : 8));
-      const inLen = 6 + energy * (20 + (isLive ? bassLevel * 8 : 0));
-      const peakR = baseRingR + 8 + radialPeaks[i] * (74 + (isLive ? kickPulse * 28 * tempoScale : 8)) + 5;
+      // Equal Mirror Style on both sides of the orbital ring (equal inner & outer pulse reach)
+      const equalExtent = 6 + energy * (36 + beat1Kick * 14 * tempoScale);
+      const peakOutR = baseRingR + 6 + radialPeaks[i] * (36 + beat1Kick * 14 * tempoScale) + 5;
+      const peakInR = baseRingR - (6 + radialPeaks[i] * (36 + beat1Kick * 14 * tempoScale) + 5);
 
       const cosA = Math.cos(angle);
       const sinA = Math.sin(angle);
-      const xIn = cosA * (baseRingR - inLen);
-      const yIn = sinA * (baseRingR - inLen);
-      const xOut = cosA * (baseRingR + outLen);
-      const yOut = sinA * (baseRingR + outLen);
+      const xIn = cosA * (baseRingR - equalExtent);
+      const yIn = sinA * (baseRingR - equalExtent);
+      const xOut = cosA * (baseRingR + equalExtent);
+      const yOut = sinA * (baseRingR + equalExtent);
 
       innerWavePts.push({ x: xIn, y: yIn });
+      outerWavePts.push({ x: xOut, y: yOut });
 
       const barColor = lightsOn
-        ? resolveLightingBarColor(activeLighting.preset, i, radialBars, nowMs * 0.03 * tempoScale, isLive ? 60 : 52)
-        : `hsl(${((i / radialBars) * 320 + nowMs * 0.03 * tempoScale) % 360}, 95%, ${isLive ? 60 : 52}%)`;
+        ? resolveLightingBarColor(activeLighting.preset, i, radialBars, nowMs * 0.03 * tempoScale, isLive ? 62 : 52)
+        : `hsl(${((i / radialBars) * 320 + nowMs * 0.03 * tempoScale) % 360}, 95%, ${isLive ? 62 : 52}%)`;
 
       ctx.save();
       ctx.strokeStyle = barColor;
+      ctx.fillStyle = barColor;
       ctx.globalAlpha = isLive ? Math.min(1, 0.78 + energy * 0.22) : 0.65;
-      if (cyberGlowFactor > 0.05 && energy > 0.35) {
+      if (cyberGlowFactor > 0.05 && energy > 0.3) {
         ctx.shadowColor = barColor;
-        ctx.shadowBlur = cyberGlowFactor * (6 + energy * 14 + kickPulse * 10);
+        ctx.shadowBlur = cyberGlowFactor * (6 + energy * 14 + beat1Kick * 10);
       }
-      ctx.lineWidth = 3.2;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(xIn, yIn);
-      ctx.lineTo(xOut, yOut);
-      ctx.stroke();
 
-      // Floating outer peak-hold cap
+      if (specCfg.shape === "led-blocks") {
+        const segs = 4;
+        const segStep = equalExtent / segs;
+        ctx.lineWidth = strokeThick;
+        ctx.lineCap = "butt";
+        for (let s = 0; s < segs; s++) {
+          const rStart = s * segStep + 1.5;
+          const rEnd = (s + 1) * segStep - 1.5;
+          if (rEnd <= rStart) continue;
+          // Outward + Inward equal LED blocks
+          ctx.beginPath();
+          ctx.moveTo(cosA * (baseRingR + rStart), sinA * (baseRingR + rStart));
+          ctx.lineTo(cosA * (baseRingR + rEnd), sinA * (baseRingR + rEnd));
+          ctx.moveTo(cosA * (baseRingR - rStart), sinA * (baseRingR - rStart));
+          ctx.lineTo(cosA * (baseRingR - rEnd), sinA * (baseRingR - rEnd));
+          ctx.stroke();
+        }
+      } else if (specCfg.shape === "neon-lines") {
+        ctx.lineWidth = Math.max(1.1, strokeThick * 0.52);
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(xIn, yIn);
+        ctx.lineTo(xOut, yOut);
+        ctx.stroke();
+      } else if (specCfg.shape !== "mirror-wave") {
+        ctx.lineWidth = strokeThick;
+        ctx.lineCap = discLineCap;
+        ctx.beginPath();
+        ctx.moveTo(xIn, yIn);
+        ctx.lineTo(xOut, yOut);
+        ctx.stroke();
+      }
+
+      // Floating equal mirror peak-hold caps on BOTH inner and outer edges
       ctx.shadowBlur = 0;
-      ctx.fillStyle = kickPulse > 0.45 && isLive ? "#ffffff" : barColor;
+      ctx.fillStyle = beat1Kick > 0.45 && isLive ? "#ffffff" : barColor;
+      const capR = Math.max(1.4, Math.min(2.6, 1.6 * specCfg.thickness));
       ctx.beginPath();
-      ctx.arc(cosA * peakR, sinA * peakR, 1.7, 0, Math.PI * 2);
+      ctx.arc(cosA * peakOutR, sinA * peakOutR, capR, 0, Math.PI * 2);
+      ctx.arc(cosA * peakInR, sinA * peakInR, capR, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
 
-    // Subtle inner harmonic polygon connecting inward bar tips around the desk
+    // Continuous harmonic wave ribbons around the disc (especially bold in mirror-wave shape)
     if (innerWavePts.length > 2) {
       ctx.save();
       ctx.strokeStyle = lightsOn ? presetAccent : palette.accent;
-      ctx.globalAlpha = isLive ? 0.35 + kickPulse * 0.3 : 0.22;
-      ctx.lineWidth = 1.25;
-      ctx.beginPath();
-      innerWavePts.forEach((pt, idx) => {
-        if (idx === 0) ctx.moveTo(pt.x, pt.y);
-        else ctx.lineTo(pt.x, pt.y);
-      });
-      ctx.closePath();
-      ctx.stroke();
+      ctx.globalAlpha = specCfg.shape === "mirror-wave" ? 0.92 : isLive ? 0.35 + beat2Groove * 0.35 : 0.22;
+      ctx.lineWidth = specCfg.shape === "mirror-wave" ? Math.max(1.8, 2.5 * specCfg.thickness) : 1.25;
+      for (const pts of [innerWavePts, outerWavePts]) {
+        ctx.beginPath();
+        pts.forEach((pt, idx) => {
+          if (idx === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        });
+        ctx.closePath();
+        ctx.stroke();
+      }
       ctx.restore();
     }
     ctx.globalAlpha = 1;
@@ -808,7 +1007,7 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
     ctx.textBaseline = "top";
   } else if (isLive) {
     if (vizMode === "spectrum") {
-      // Full-range Dual-Sided (Both Sides) D3 Spectrum with Beat-Sync & Clip-Safe Peak Motion
+      // 3-Layer Beat-Assigned Equal Mirror Style Spectrum (with Thickness, Shape & 3D-Tunnel Symmetry)
       const barCount = 48;
       const indices = d3.range(barCount);
       const xScale = d3
@@ -817,22 +1016,36 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
         .range([innerVizX, innerVizX + innerVizW])
         .paddingInner(0.18);
 
-      const centerY = innerVizY + innerVizH * 0.58;
-      const maxUpH = centerY - innerVizY - 8;
-      const maxDownH = innerVizY + innerVizH - centerY - 8;
+      const centerY = innerVizY + innerVizH * 0.5;
+      const maxHalfH = innerVizH * 0.46;
 
-      const colorScale = d3
-        .scaleLinear<string>()
-        .domain([0, 0.5, 0.85, 1])
-        .range([palette.primary, palette.secondary, palette.accent, "#ff2a51"])
-        .clamp(true);
+      const slotW = xScale.step();
+      const baseBarW = xScale.bandwidth();
+      const barW = Math.max(2, Math.min(slotW * 0.94, baseBarW * specCfg.thickness));
+      const barOffset = (baseBarW - barW) / 2;
 
-      const barW = xScale.bandwidth();
-      const smoothBuf = getBarSmooth("spectrum", barCount);
-      const peakBuf = getBarSmooth("spectrum-peaks", barCount);
+      const smoothL1 = getBarSmooth("spec-l1-bass", barCount);
+      const smoothL2 = getBarSmooth("spec-l2-mid", barCount);
+      const smoothL3 = getBarSmooth("spec-l3-high", barCount);
+      const peakBuf = getBarSmooth("spec-equal-peaks", barCount);
 
-      // Center equilibrium rail
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
+      // Center equilibrium rail & optional 3D tunnel center radial flare
+      if (specCfg.mirrorStyle === "tunnel-center") {
+        const tunnelFlare = ctx.createRadialGradient(
+          innerVizX + innerVizW / 2,
+          centerY,
+          4,
+          innerVizX + innerVizW / 2,
+          centerY,
+          150 + beat1Kick * 120,
+        );
+        tunnelFlare.addColorStop(0, lightsOn ? `${presetAccent}55` : palette.glow);
+        tunnelFlare.addColorStop(1, "transparent");
+        ctx.fillStyle = tunnelFlare;
+        ctx.fillRect(innerVizX, innerVizY, innerVizW, innerVizH);
+      }
+
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(innerVizX, centerY);
@@ -840,75 +1053,269 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
       ctx.stroke();
 
       // Kick-sync center glow
-      if (kickPulse > 0.08) {
+      if (beat1Kick > 0.1) {
         ctx.save();
-        const glowH = 38 + kickPulse * 44;
-        const centerGlow = ctx.createLinearGradient(0, centerY - glowH, 0, centerY + glowH * 0.65);
+        const glowH = 34 + beat1Kick * 48;
+        const centerGlow = ctx.createLinearGradient(0, centerY - glowH, 0, centerY + glowH);
         centerGlow.addColorStop(0, "transparent");
-        centerGlow.addColorStop(0.55, palette.glow);
+        centerGlow.addColorStop(0.5, lightsOn ? `${presetAccent}44` : palette.glow);
         centerGlow.addColorStop(1, "transparent");
-        ctx.globalAlpha = Math.min(0.8, kickPulse * 0.9);
+        ctx.globalAlpha = Math.min(0.85, beat1Kick * 0.85);
         ctx.fillStyle = centerGlow;
-        ctx.fillRect(innerVizX, centerY - glowH, innerVizW, glowH * 1.65);
+        ctx.fillRect(innerVizX, centerY - glowH, innerVizW, glowH * 2);
         ctx.restore();
       }
 
-      for (const i of indices) {
-        const normPos = i / (barCount - 1);
-        const raw = sampleBandEnergy(freqBins, normPos, bassLevel, midLevel, kickPulse, beatPhase, tempoScale);
+      const topWavePts: Array<{ x: number; y: number }> = [];
+      const botWavePts: Array<{ x: number; y: number }> = [];
+      const midTopPts: Array<{ x: number; y: number }> = [];
+      const midBotPts: Array<{ x: number; y: number }> = [];
+      const highTopPts: Array<{ x: number; y: number }> = [];
+      const highBotPts: Array<{ x: number; y: number }> = [];
 
-        const isBass = normPos < 0.22;
-        const isMid = normPos < 0.55;
-        const attackCoeff = isBass ? 0.82 : isMid ? 0.72 : 0.65;
-        const decayCoeff = isBass ? 0.82 : isMid ? 0.68 : 0.52;
-
-        const prev = smoothBuf[i];
-        smoothBuf[i] = raw > prev ? prev + (raw - prev) * attackCoeff : prev * decayCoeff;
-
-        const kickBoost = isBass ? kickPulse * 0.11 * tempoScale : 0;
-        const energy = Math.min(0.98, smoothBuf[i] + kickBoost);
-
-        // Falling peak-hold indicator with gravity on both sides
-        peakBuf[i] = energy >= peakBuf[i] ? energy : Math.max(energy, peakBuf[i] - 0.012);
-
-        const upH = Math.max(5, energy * maxUpH);
-        const downH = Math.max(4, energy * maxDownH);
-        const bx = xScale(i) ?? innerVizX;
-        const topY = centerY - upH;
-        const botY = centerY + downH;
-        const peakTopY = Math.max(innerVizY, centerY - Math.max(5, peakBuf[i] * maxUpH) - 4);
-        const peakBotY = Math.min(innerVizY + innerVizH - 3, centerY + Math.max(4, peakBuf[i] * maxDownH) + 2);
-
-        // Upper primary bar
-        const upGrad = ctx.createLinearGradient(0, centerY, 0, topY);
-        if (isBass) {
-          upGrad.addColorStop(0, palette.accent);
-          upGrad.addColorStop(0.45, palette.primary);
-          upGrad.addColorStop(1, colorScale(energy));
-        } else {
-          upGrad.addColorStop(0, palette.primary);
-          upGrad.addColorStop(0.55, palette.secondary);
-          upGrad.addColorStop(1, colorScale(energy));
+      const drawSymBar = (bx: number, h: number, color: string, alpha: number) => {
+        if (h < 2) return;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = color;
+        ctx.strokeStyle = color;
+        if (cyberGlowFactor > 0.1) {
+          ctx.shadowColor = color;
+          ctx.shadowBlur = cyberGlowFactor * (6 + beat1Kick * 12);
         }
-        ctx.fillStyle = upGrad;
-        ctx.fillRect(bx, topY, barW, upH);
 
-        // Lower mirrored bar (both sides!)
-        const downGrad = ctx.createLinearGradient(0, centerY, 0, botY);
-        downGrad.addColorStop(0, palette.primary);
-        downGrad.addColorStop(1, colorScale(energy * 0.85));
-        ctx.globalAlpha = 0.72;
-        ctx.fillStyle = downGrad;
-        ctx.fillRect(bx, centerY + 1, barW, downH);
+        if (specCfg.shape === "led-blocks") {
+          const stepY = 7;
+          const blockH = 4.5;
+          const blocks = Math.max(1, Math.floor(h / stepY));
+          for (let b = 0; b < blocks; b++) {
+            const distY = b * stepY + 2;
+            ctx.fillRect(bx, centerY - distY - blockH, barW, blockH);
+            ctx.fillRect(bx, centerY + distY, barW, blockH);
+          }
+        } else if (specCfg.shape === "neon-lines") {
+          const lw = Math.max(1.5, Math.min(barW, 2.2 * specCfg.thickness));
+          const lx = bx + barW / 2;
+          ctx.lineWidth = lw;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(lx, centerY - h);
+          ctx.lineTo(lx, centerY + h);
+          ctx.stroke();
+        } else if (specCfg.shape === "rounded") {
+          const r = Math.min(barW / 2, 5);
+          ctx.beginPath();
+          ctx.roundRect(bx, centerY - h, barW, h, [r, r, 0, 0]);
+          ctx.roundRect(bx, centerY, barW, h, [0, 0, r, r]);
+          ctx.fill();
+        } else {
+          // Crisp rectangular bars (equal top & bottom)
+          ctx.fillRect(bx, centerY - h, barW, h);
+          ctx.fillRect(bx, centerY, barW, h);
+        }
+        ctx.restore();
+      };
 
-        // Floating peak-hold caps on BOTH top and bottom
-        const capColor = kickPulse > 0.45 ? palette.accent : isBass ? palette.accent : "#ffffff";
-        ctx.globalAlpha = isBass ? 0.95 : 0.85;
+      const tunnelMargin = 0.08;
+      for (const i of indices) {
+        const bx = (xScale(i) ?? innerVizX) + barOffset;
+        const centerDist = Math.abs(i - (barCount - 1) / 2) / ((barCount - 1) / 2);
+        const normPos = specCfg.mirrorStyle === "tunnel-center" ? centerDist : i / (barCount - 1);
+        const tunnelDepthBoost =
+          specCfg.mirrorStyle === "tunnel-center" ? 0.56 + (1 - centerDist) * 0.54 + tunnelMargin : 1;
+
+        const baseBand = sampleBandEnergy(freqBins, normPos, bassLevel, midLevel, kickPulse, beatPhase, tempoScale);
+
+        // Layer 1: Sub-Bass Kick Downbeat Layer
+        const rawL1 = specCfg.layerBeats.bass
+          ? Math.min(0.98, (baseBand * 0.72 + beat1Kick * 0.36 * (1 - normPos * 0.45)) * tunnelDepthBoost)
+          : 0;
+        smoothL1[i] = rawL1 > smoothL1[i] ? smoothL1[i] + (rawL1 - smoothL1[i]) * 0.8 : smoothL1[i] * 0.8;
+
+        // Layer 2: Midrange Groove Off-Beat Layer
+        const rawL2 = specCfg.layerBeats.mid
+          ? Math.min(0.92, (baseBand * 0.54 + beat2Groove * 0.34) * tunnelDepthBoost)
+          : 0;
+        smoothL2[i] = rawL2 > smoothL2[i] ? smoothL2[i] + (rawL2 - smoothL2[i]) * 0.74 : smoothL2[i] * 0.72;
+
+        // Layer 3: Highs Hi-Hat Shimmer Layer
+        const rawL3 = specCfg.layerBeats.high
+          ? Math.min(0.84, (baseBand * 0.4 + beat3Shimmer * 0.36 * (0.45 + normPos * 0.55)) * tunnelDepthBoost)
+          : 0;
+        smoothL3[i] = rawL3 > smoothL3[i] ? smoothL3[i] + (rawL3 - smoothL3[i]) * 0.78 : smoothL3[i] * 0.62;
+
+        const e1 = smoothL1[i];
+        const e2 = smoothL2[i];
+        const e3 = smoothL3[i];
+        const maxLayerE = Math.max(e1, e2, e3);
+        peakBuf[i] = maxLayerE >= peakBuf[i] ? maxLayerE : Math.max(maxLayerE, peakBuf[i] - 0.013);
+
+        const h1 = e1 * maxHalfH;
+        const h2 = e2 * maxHalfH * 0.78;
+        const h3 = e3 * maxHalfH * 0.56;
+
+        const cx = bx + barW / 2;
+        topWavePts.push({ x: cx, y: centerY - h1 });
+        botWavePts.push({ x: cx, y: centerY + h1 });
+        midTopPts.push({ x: cx, y: centerY - h2 });
+        midBotPts.push({ x: cx, y: centerY + h2 });
+        highTopPts.push({ x: cx, y: centerY - h3 });
+        highBotPts.push({ x: cx, y: centerY + h3 });
+
+        const c1 = lightsOn
+          ? resolveLightingBarColor(activeLighting.preset, i, barCount, nowMs * 0.02, 58)
+          : palette.primary;
+        const c2 = palette.secondary;
+        const c3 = "#ffffff";
+
+        if (specCfg.shape !== "mirror-wave") {
+          if (specCfg.layerBeats.bass) drawSymBar(bx, h1, c1, 0.86);
+          if (specCfg.layerBeats.mid) drawSymBar(bx, h2, c2, 0.88);
+          if (specCfg.layerBeats.high) drawSymBar(bx, h3, c3, 0.78);
+        }
+
+        // Equal Mirror Peak-Hold Caps on BOTH sides
+        const peakH = Math.max(4, peakBuf[i] * maxHalfH);
+        const capColor = beat1Kick > 0.45 ? palette.accent : "#ffffff";
         ctx.fillStyle = capColor;
-        ctx.fillRect(bx, peakTopY, barW, 3);
-        ctx.fillRect(bx, peakBotY, barW, 2.5);
+        ctx.globalAlpha = 0.88;
+        ctx.fillRect(bx, Math.max(innerVizY, centerY - peakH - 4), barW, 2.5);
+        ctx.fillRect(bx, Math.min(innerVizY + innerVizH - 3, centerY + peakH + 1.5), barW, 2.5);
         ctx.globalAlpha = 1;
       }
+
+      if (specCfg.shape === "mirror-wave") {
+        const drawLayerWave = (
+          topPts: Array<{ x: number; y: number }>,
+          botPts: Array<{ x: number; y: number }>,
+          color: string,
+          lw: number,
+        ) => {
+          if (topPts.length < 2) return;
+          ctx.save();
+          ctx.strokeStyle = color;
+          ctx.shadowColor = color;
+          ctx.shadowBlur = 12 * cyberGlowFactor + 4;
+          ctx.lineWidth = lw;
+          for (const pts of [topPts, botPts]) {
+            ctx.beginPath();
+            pts.forEach((p, idx) => {
+              if (idx === 0) ctx.moveTo(p.x, p.y);
+              else ctx.lineTo(p.x, p.y);
+            });
+            ctx.stroke();
+          }
+          ctx.restore();
+        };
+        if (specCfg.layerBeats.bass) drawLayerWave(topWavePts, botWavePts, lightsOn ? presetAccent : palette.primary, 2.6 * specCfg.thickness);
+        if (specCfg.layerBeats.mid) drawLayerWave(midTopPts, midBotPts, palette.secondary, 2.1 * specCfg.thickness);
+        if (specCfg.layerBeats.high) drawLayerWave(highTopPts, highBotPts, "#ffffff", 1.5 * specCfg.thickness);
+      }
+    } else if (vizMode === "tron-disco") {
+      // Advanced LED LIGHT TRON Vision + 3D Perspective Laser Corridor + 3-Layer Beat Equal Mirror Ribs
+      const cx = innerVizX + innerVizW / 2;
+      const cy = innerVizY + innerVizH / 2;
+
+      // Deep Tron cyan/magenta perspective grid tunnel
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(innerVizX, innerVizY, innerVizW, innerVizH);
+      ctx.clip();
+
+      const tronCyan = "#00f0ff";
+      const tronPink = "#e838f5";
+      const tronFlare = ctx.createRadialGradient(cx, cy, 4, cx, cy, 175 + beat1Kick * 90);
+      tronFlare.addColorStop(0, "#ffffff");
+      tronFlare.addColorStop(0.28, tronCyan);
+      tronFlare.addColorStop(0.62, `${tronPink}66`);
+      tronFlare.addColorStop(1, "transparent");
+      ctx.fillStyle = tronFlare;
+      ctx.fillRect(innerVizX, innerVizY, innerVizW, innerVizH);
+
+      // Perspective Tron tunnel ribs rushing toward viewer synced to beat
+      const scroll = (nowMs * 0.0018 * tempoScale + livePhase * 0.35) % 1;
+      for (let g = 0; g < 7; g++) {
+        const d = (g + scroll) / 7;
+        const scale = Math.pow(d, 1.9);
+        const rw = innerVizW * (0.14 + scale * 0.88);
+        const rh = innerVizH * (0.14 + scale * 0.88);
+        ctx.strokeStyle = g % 2 === 0 ? tronCyan : tronPink;
+        ctx.globalAlpha = 0.22 + scale * (0.38 + beat2Groove * 0.3);
+        ctx.lineWidth = 1.2 + scale * 1.8 * specCfg.thickness;
+        ctx.strokeRect(cx - rw / 2, cy - rh / 2, rw, rh);
+      }
+
+      // Corner laser rays
+      ctx.strokeStyle = tronCyan;
+      ctx.globalAlpha = 0.35 + beat1Kick * 0.35;
+      ctx.lineWidth = 1.5;
+      for (const [tx, ty] of [
+        [innerVizX, innerVizY],
+        [innerVizX + innerVizW, innerVizY],
+        [innerVizX, innerVizY + innerVizH],
+        [innerVizX + innerVizW, innerVizY + innerVizH],
+      ]) {
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+      }
+
+      // 3-Layer Beat-Assigned Equal Mirror LED Columns inside the Tron Corridor
+      const colsPerSide = 18;
+      const smoothTron = getBarSmooth("tron-mirror", colsPerSide);
+      const halfW = innerVizW * 0.45;
+      const maxBarHalfH = innerVizH * 0.44;
+
+      for (const side of [-1, 1]) {
+        for (let c = 0; c < colsPerSide; c++) {
+          const depth = c / (colsPerSide - 1); // 0 = center, 1 = outer wall
+          const bx = cx + side * (28 + depth * halfW);
+          const colW = Math.max(2.5, (4 + depth * 11) * specCfg.thickness);
+          const band = sampleBandEnergy(freqBins, depth, bassLevel, midLevel, kickPulse, beatPhase, tempoScale);
+          const target = Math.min(0.98, band * (0.68 + beat1Kick * 0.36 + beat2Groove * 0.2));
+          smoothTron[c] = target > smoothTron[c] ? smoothTron[c] + (target - smoothTron[c]) * 0.78 : smoothTron[c] * 0.72;
+
+          const h1 = smoothTron[c] * maxBarHalfH * (0.45 + depth * 0.65);
+          const h2 = h1 * (0.65 + beat2Groove * 0.25);
+          const h3 = h1 * (0.35 + beat3Shimmer * 0.3);
+
+          const col = c % 3 === 0 ? tronCyan : c % 3 === 1 ? tronPink : "#ffe600";
+          ctx.shadowColor = col;
+          ctx.shadowBlur = 10 * cyberGlowFactor + 4;
+
+          if (specCfg.layerBeats.bass) {
+            ctx.globalAlpha = 0.85;
+            ctx.fillStyle = col;
+            ctx.fillRect(bx - colW / 2, cy - h1, colW, h1 * 2);
+          }
+          if (specCfg.layerBeats.mid) {
+            ctx.globalAlpha = 0.9;
+            ctx.fillStyle = tronCyan;
+            ctx.fillRect(bx - colW * 0.28, cy - h2, colW * 0.56, h2 * 2);
+          }
+          if (specCfg.layerBeats.high) {
+            ctx.globalAlpha = 0.95;
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(bx - colW / 2, cy - h1 - 3, colW, 2.5);
+            ctx.fillRect(bx - colW / 2, cy + h1 + 0.5, colW, 2.5);
+            ctx.fillRect(bx - colW * 0.18, cy - h3, colW * 0.36, h3 * 2);
+          }
+        }
+      }
+
+      // Rotating geometric Tron target reticle in center
+      ctx.shadowBlur = 14;
+      ctx.shadowColor = tronCyan;
+      ctx.strokeStyle = "#ffffff";
+      ctx.globalAlpha = 0.7 + beat1Kick * 0.3;
+      ctx.lineWidth = 2;
+      const retR = 26 + beat1Kick * 18;
+      ctx.beginPath();
+      ctx.arc(cx, cy, retR, nowMs * 0.002, nowMs * 0.002 + Math.PI * 1.4);
+      ctx.stroke();
+
+      ctx.restore();
     } else if (vizMode === "oscilloscope") {
       const samples = Array.from(timeDomainBins);
       const xScale = d3
@@ -1468,7 +1875,7 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
       ctx.restore();
     }
   } else {
-    // Always show smooth animated dual-sided bar movement even while idle
+    // Standby: 3-Layer Beat-Assigned Equal Mirror Bars with user Thickness & Shape
     const time = nowMs * 0.0028;
     const barCount = 48;
     const xScale = d3
@@ -1476,12 +1883,14 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
       .domain(d3.range(barCount))
       .range([innerVizX, innerVizX + innerVizW])
       .paddingInner(0.2);
-    const bw = xScale.bandwidth();
-    const centerY = innerVizY + innerVizH * 0.58;
-    const maxUpH = centerY - innerVizY - 12;
-    const maxDownH = innerVizY + innerVizH - centerY - 12;
+    const slotW = xScale.step();
+    const baseBw = xScale.bandwidth();
+    const bw = Math.max(2, Math.min(slotW * 0.94, baseBw * specCfg.thickness));
+    const offset = (baseBw - bw) / 2;
+    const centerY = innerVizY + innerVizH * 0.5;
+    const maxHalfH = innerVizH * 0.44;
 
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(innerVizX, centerY);
@@ -1489,21 +1898,33 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
     ctx.stroke();
 
     for (let i = 0; i < barCount; i++) {
-      const wave = 0.24 + 0.16 * Math.sin(time + i * 0.28) + 0.1 * Math.cos(time * 1.4 - i * 0.19);
-      const bx = xScale(i) ?? innerVizX;
-      const upH = Math.max(4, wave * maxUpH);
-      const downH = Math.max(3, wave * maxDownH);
+      const centerDist = Math.abs(i - (barCount - 1) / 2) / ((barCount - 1) / 2);
+      const posFactor = specCfg.mirrorStyle === "tunnel-center" ? centerDist : i / (barCount - 1);
+      const wave = 0.24 + 0.16 * Math.sin(time + posFactor * 7.5) + 0.1 * Math.cos(time * 1.4 - posFactor * 5.2);
+      const bx = (xScale(i) ?? innerVizX) + offset;
+      const halfH = Math.max(4, wave * maxHalfH * (0.75 + beat1Kick * 0.4));
 
-      ctx.fillStyle = palette.primary;
-      ctx.globalAlpha = 0.42;
-      ctx.fillRect(bx, centerY - upH, bw, upH);
-      ctx.globalAlpha = 0.28;
-      ctx.fillRect(bx, centerY + 1, bw, downH);
+      ctx.fillStyle = lightsOn ? resolveLightingBarColor(activeLighting.preset, i, barCount, nowMs * 0.02, 54) : palette.primary;
+      ctx.globalAlpha = 0.45;
+      if (specCfg.shape === "rounded") {
+        const r = Math.min(bw / 2, 4);
+        ctx.beginPath();
+        ctx.roundRect(bx, centerY - halfH, bw, halfH * 2, r);
+        ctx.fill();
+      } else {
+        ctx.fillRect(bx, centerY - halfH, bw, halfH * 2);
+      }
 
-      ctx.globalAlpha = 0.65;
+      if (specCfg.layerBeats.mid) {
+        ctx.globalAlpha = 0.42;
+        ctx.fillStyle = palette.secondary;
+        ctx.fillRect(bx, centerY - halfH * 0.55, bw, halfH * 1.1);
+      }
+
+      ctx.globalAlpha = 0.72;
       ctx.fillStyle = palette.accent;
-      ctx.fillRect(bx, centerY - upH - 3, bw, 2);
-      ctx.fillRect(bx, centerY + downH + 2, bw, 2);
+      ctx.fillRect(bx, centerY - halfH - 3, bw, 2);
+      ctx.fillRect(bx, centerY + halfH + 1, bw, 2);
     }
     ctx.globalAlpha = 1;
   }

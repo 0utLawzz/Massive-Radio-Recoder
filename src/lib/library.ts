@@ -15,6 +15,12 @@ export type TakeMeta = {
   bytes: number;
   tracks: TrackMark[];
   mediaType?: "audio" | "video";
+  bpm?: number | null;
+  tags?: string[];
+  lightingPreset?: string;
+  vizMode?: string;
+  bitrate?: number;
+  comment?: string;
 };
 
 const DB_NAME = "massive-tape";
@@ -64,6 +70,21 @@ export async function saveTake(meta: TakeMeta, blob: Blob): Promise<void> {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error("Couldn't keep this tape."));
       tx.onabort = () => reject(tx.error ?? new Error("Couldn't keep this tape."));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export async function updateTakeMeta(meta: TakeMeta): Promise<void> {
+  const db = await openDb();
+  try {
+    const tx = db.transaction("takes", "readwrite");
+    tx.objectStore("takes").put(meta);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error("Couldn't update tape tags."));
+      tx.onabort = () => reject(tx.error ?? new Error("Couldn't update tape tags."));
     });
   } finally {
     db.close();

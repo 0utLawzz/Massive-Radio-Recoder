@@ -1,88 +1,91 @@
-# Massive Radio Recorder — Audio Stabilization & YouTube Video Recorder
+# Massive Radio Recorder — OutLawZ Cyber Studio & 1080p Broadcast Deck
 
-A high-performance, dark cyberpunk browser radio player, direct audio stream capturer, and Full HD (1920×1080 60 FPS) YouTube-style video recorder built with React 19, TypeScript, Web Audio API, Canvas 2D, MediaRecorder, and IndexedDB.
+<p align="center">
+  <img src="public/assets/outlawz/outlawz-emblem-ring.png" alt="OutLawZ Emblem" width="160" />
+</p>
 
----
+A dark technical rack-mount browser radio player, direct MP3 stream recorder, Full HD (1920×1080 60 FPS) beat-reactive video studio, and Buffer-style multi-platform Social Publish scheduler — built with React 19, TypeScript, TanStack Start, Web Audio API, D3.js Canvas 2D, IndexedDB, and Nitro (Vercel preset).
 
-## Features
-
-### 1. High-Fidelity Radio Streaming & Direct Audio Recording
-- **Live Icecast MP3 Streaming**: Real-time streaming for curated electronic and synth stations with continuous track metadata parsing.
-- **Direct-to-Disk Recording**: Leverages the File System Access API (`showSaveFilePicker`) to stream incoming MP3 audio chunks straight to the local hard drive with near-zero memory footprint.
-- **In-Memory Capture Fallback**: Full browser-fallback recording using chunked `Uint8Array` buffers and client-side `Blob` packaging for browsers without direct file picker access.
-- **Accurate Time-Tracking**: Recording duration timestamps are initialized strictly upon receiving the first audio data packet, preventing network connection latency from skewing take lengths.
-- **Timed Auto-Stop**: Integrated limiter timers (15m, 30m, 1h, 2h, and Manual).
-- **Real-Time Auto-Gain Control (AGC)**: AudioWorklet-powered RMS loudness normalizer (with automatic AnalyserNode RMS fallback and brickwall `DynamicsCompressorNode` limiter) stabilizes stream volume before reaching `MediaStreamAudioDestinationNode` and monitor speakers. Monitor volume/mute is isolated via a separate `GainNode` so muting speakers never alters recording levels.
-- **Global Keyboard Shortcuts**: Scoped player controls (`Space` for Play/Pause, `M` for Mute, `R` for Audio/Video mode toggle) that preserve browser shortcuts (`Ctrl/Cmd+R`, etc.) and text input behavior.
-
-### 2. YouTube-Style 16:9 Full HD Video Recorder
-- **1080p Master Canvas Composition**: 1920×1080 fixed backing canvas resolution captured at 60 FPS via `canvas.captureStream(60)`.
-- **Rotating Vinyl Disc Presentation**:
-  - 640px diameter realistic vinyl record with microgrooves, metallic spindle hole, and light reflections.
-  - Dynamically rotates during live playback (~33 RPM) and **pauses rotation when audio stops or is paused**.
-  - Embedded into the 1080p canvas composition so it renders directly into the output video file.
-- **Artwork Priority Cascade**:
-  1. **Custom User Upload**: Directly upload any image (JPG/PNG/WebP) via the "Upload Art" file picker.
-  2. **Automatic Artwork Lookup**: Live track queries to the iTunes Search API returning high-res 600×600 album artwork with in-memory caching.
-  3. **OutLawZ Cyberpunk Fallback**: Procedurally drawn glowing circuit rings, metallic branding, and neon typography.
-- **Live Reactive Audio Visualizers**:
-  - **Spectrum**: Multi-band equalizer with floating peak markers and 3-color frequency gradients.
-  - **Laser Wave**: Oscilloscope waveform with neon glow bloom.
-  - **Reactor Radar**: Concentric tactical cyber radar with radial energy spokes.
-- **Dynamic Track Typography & HUD**: Real-time display of track title, artist name, station name, stream bitrate, and peak dBFS.
-- **YouTube Track Search**: Quick action button opening direct YouTube search queries for the currently playing track.
-
-### 3. Local Vault & Disposition Management
-- **IndexedDB Tape Archive**: Offline storage of recorded audio (`audio/mpeg`) and video (`video/webm` or `video/mp4`) takes.
-- **Inline Video Player**: Preview recorded 1080p videos directly in the browser before exporting or from the archive vault.
-- **Cue Sheet Export**: Generates `.txt` track logs with relative timestamps for all tracks announced during the recording session.
+![OutLawZ Live 3-Layer Equal Mirror Studio](public/assets/outlawz/release-hud-preview.png)
 
 ---
 
-## Technical Specifications
+## Visual Studio & Brand Showcase
 
-| Parameter | Audio Recording | Video Recording |
-|---|---|---|
-| **Format** | MP3 (`audio/mpeg`) | WebM / MP4 (`video/webm;codecs=vp9,opus`) |
-| **Resolution** | Audio only | 1920×1080 (16:9 Full HD) |
-| **Frame Rate** | N/A | 60 FPS |
-| **Bitrate** | 192–320 kbps (Stream Native) | 6.0 Mbps Target Video Bitrate |
-| **Audio Sync** | Direct Stream Chunks | Web Audio `MediaStreamAudioDestinationNode` |
-| **Disk Sinking** | File System Access API (`showSaveFilePicker`) | In-memory `MediaRecorder` chunk blob |
-| **Persistence** | IndexedDB (`massive-tape` DB) | IndexedDB (`massive-tape` DB) |
+| Tron Neon HUD | Nixie Cosmos HUD | Orbital Chrome | Retro Arcade & BeatBox |
+|---|---|---|---|
+| ![Tron HUD](public/assets/outlawz/outlawz-tron-magenta.jpg) | ![Nixie HUD](public/assets/outlawz/outlawz-nixie-cyan.jpg) | ![Orbital Chrome](public/assets/outlawz/outlawz-orbital-chrome.jpg) | ![Arcade BeatBox](public/assets/outlawz/outlawz-arcade-beatbox.jpg) |
 
 ---
 
-## Stream & CORS Architecture
+## Core Capabilities
 
-The Web Audio API and `canvas.captureStream()` require audio and image elements to be CORS-accessible:
-1. **Audio Streams**: External station streams must supply `Access-Control-Allow-Origin: *`. HTMLAudioElement uses `crossOrigin = "anonymous"` to prevent canvas tainting when routing through `createMediaElementSource`.
-2. **Artwork Images**: Automatic album artwork fetched from Apple's CDN provides `Access-Control-Allow-Origin: *`, allowing safe `drawImage()` calls onto the 1080p canvas without security errors.
-3. **CORS Guard**: If an audio stream blocks JavaScript fetch access, playback can still occur via the native audio tag while recording alerts the user with clear diagnostics.
+### 1. 3-Layer Beat-Assigned Equal Mirror Spectrum & LED Light Tron
+- **3-Layer Beat Engine**:
+  - **Layer 1 (`L1 KICK`)**: Sub-Bass (`20–120 Hz`) synced to downbeat kick impulse.
+  - **Layer 2 (`L2 GROOVE`)**: Midrange (`120 Hz–4 kHz`) synced to off-beat groove/snare energy.
+  - **Layer 3 (`L3 SHIMMER`)**: Highs (`4–16 kHz`) synced to 16th-note hi-hat sparkle & mirror peak-hold caps.
+- **Equal Mirror & 3D Tunnel Symmetry**:
+  - Switch between **Equal Dual** (identical top & bottom amplitudes) and **3D Tunnel** (center-outward symmetric fold + perspective glow).
+  - Real-time controls for **Bar Thickness (`0.40x–1.65x`)** and **Line/Bar Shapes** (`Bars`, `Rounded`, `LED Blocks`, `Neon Lines`, `Mirror Wave`).
+- **Beat-Synced Turntable + Revolving Halo**:
+  - Vinyl platter counter-rotates smoothly with live BPM kick pulse scaling while the surrounding 96-band frequency ring revolves in the opposite direction.
+- **LED Light Tron & Disco Club Environment**:
+  - **LED LIGHT TRON** mode with 3D perspective neon corridor rails & target reticle.
+  - Toggleable **DISCO + TRON ENV** adding sweeping truss club spotlights, scrolling Tron floor grid, and beat-reactive bokeh.
+  - **Studio Lighting Controller** with intensity, cyber glow, and presets (`Cyber RGB`, `Rack Amber`, `Neon Cyan`, `Synth Pink`, `Emerald`, `Tron LED`, `Disco Strobe`).
+
+### 2. High-Fidelity Stream Capture & Audio Stabilization
+- **Audio & 1080p60 Video Recording**: Direct-to-disk MP3 capture (`showSaveFilePicker`) or in-memory ID3v2.3 tagged MP3 + embedded album art, plus 1920×1080 60 FPS WebM/MP4 canvas video recording.
+- **Auto-Split Per Song & Scheduler**: Automatically split recordings on Icecast track changes straight into IndexedDB Vault and/or attached local folders, or schedule timed start/stop windows.
+- **AudioWorklet Auto-Gain Control (AGC)**: Transparent RMS loudness normalization + brickwall limiter isolated from speaker monitor volume (`Space` Play/Pause, `M` Mute, `R` Audio/Video).
+
+### 3. Buffer-Style Social Publish Studio (`SOCIAL PUBLISH` Tab)
+- **Song & Video Selector**: Pick one or multiple archived MP3s / 1080p videos with inline playback preview.
+- **Complete Tag Inspector & Editor**: View and edit title, artist, station, BPM, runtime, lighting preset, visualizer mode, cue sheet track marks, and `#hashtags`.
+- **Posting Templates & Multi-Channel Queue**: Built-in & custom templates for **TikTok**, **YouTube**, **Facebook**, **Instagram Reels**, **X / Twitter**, and **Buffer / Webhooks**, with live character counters, quick schedule slots, and automated due-post execution.
+- **API Setup Guide & SSRF-Safe Server Dispatch**: Step-by-step setup guides and live webhook/token testing via TanStack Start RPC (`src/lib/social-publish.fn.ts`).
 
 ---
 
-## Installation & Running
+## Deploying to Vercel
+
+This project uses `@tanstack/react-start` + Vite + Nitro (`preset: "vercel"` in `vite.config.ts`).
+
+### Option A: Deploy via Vercel CLI
+```bash
+npm install
+npm run typecheck
+npm run build
+npx vercel --prod
+```
+
+### Option B: Connect GitHub Repository to Vercel
+1. Push your repository to GitHub (includes `.github/workflows/ci.yml` for automated CI).
+2. Import the repository in the Vercel Dashboard — `vercel.json` is preconfigured with `installCommand` and `buildCommand: "npm run build"`.
+3. *(Optional)* Add Social Publish API tokens in **Vercel Project Settings → Environment Variables** (see `.env.example`):
+   - `TIKTOK_ACCESS_TOKEN`
+   - `YOUTUBE_ACCESS_TOKEN`
+   - `META_PAGE_ACCESS_TOKEN`
+   - `INSTAGRAM_ACCESS_TOKEN`
+   - `X_BEARER_TOKEN`
+   - `BUFFER_WEBHOOK_URL`
+
+---
+
+## Local Development
 
 ```bash
 # Install dependencies
 npm install
 
-# Start development server
+# Run development server (port 3000)
 npm run dev
 
-# Build production bundle
+# Typecheck, lint, and production build
+npm run typecheck
+npm run lint
 npm run build
 ```
 
----
-
-## Key Files
-
-- `src/components/deck.tsx`: Master cyber HUD player, visualizer controller, keyboard shortcuts, and recorder interface.
-- `src/lib/agc.ts`: Real-time AudioWorklet + AnalyserNode Auto-Gain Control (AGC) loudness normalization graph.
-- `src/lib/video-composition.ts`: 1920×1080 16:9 canvas renderer with rotating vinyl disc and audio visualizer.
-- `src/lib/artwork.ts`: Track metadata parser, iTunes artwork search, and caching engine.
-- `src/lib/capture.ts`: Stream fetcher, direct file system writer, and connection delay compensation.
-- `src/lib/stations.ts`: Station definitions, bitrate info, and status fetcher with timeout guards.
-- `src/lib/library.ts`: IndexedDB storage for audio and video takes.
+See [RELEASE.md](./RELEASE.md) for full v2.0.0 release notes.
