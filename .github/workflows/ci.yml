@@ -19,6 +19,10 @@ jobs:
           node-version: "22"
           cache: "npm"
 
+      # Use the npm release that generated and verified package-lock.json.
+      - name: Pin npm package-lock resolver
+        run: npm install --global npm@11.21.3
+
       - name: Install dependencies
         run: npm ci
 
@@ -27,6 +31,12 @@ jobs:
 
       - name: ESLint check
         run: npm run lint
+
+      - name: Install FFmpeg for non-musical production workflow tests
+        run: ffmpeg -version || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+
+      - name: Production Worker integration tests
+        run: npm run test:production
 
       - name: Production Vite + Nitro Vercel build
         run: npm run build

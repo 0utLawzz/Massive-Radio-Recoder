@@ -176,101 +176,12 @@ export async function executeSocialDispatch(rawInput: DispatchSocialInput): Prom
   dispatchedAt: number;
 }> {
   assertSameSiteRequest();
-  const data = DispatchSocialInputSchema.parse(rawInput);
-  const spec = PLATFORM_SPECS[data.platform];
-
-  const payload = {
-    source: "OutLawZ Massive Radio Recorder",
-    platform: data.platform,
-    accountName: data.accountName,
-    channelId: data.channelId,
-    visibility: data.visibility,
-    scheduledAtIso: new Date(data.scheduledAt).toISOString(),
-    title: data.title,
-    caption: data.caption,
-    tags: data.tags,
-    recordings: data.takes,
+  DispatchSocialInputSchema.parse(rawInput);
+  // The browser contains the actual media. A metadata-only server request must
+  // never claim that an upload succeeded or create a text-only public post.
+  return {
+    ok: false,
+    message: "No media received. Use the local Production Worker to upload the verified MP4; the original video remains in the Vault.",
+    dispatchedAt: Date.now(),
   };
-
-  // 1. Webhook Bridge Dispatch (Buffer / Make / Zapier / n8n / Custom Endpoint)
-  const webhookTarget =
-    data.webhookUrl?.trim() || (data.platform === "buffer" ? process.env.BUFFER_WEBHOOK_URL?.trim() || "" : "");
-
-  if (webhookTarget) {
-    const safeUrl = await validateExternalHttpsUrl(webhookTarget);
-    const res = await fetch(safeUrl, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "user-agent": "OutLawZ-MassiveRadio/2.0",
-      },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(12000),
-    });
-    if (!res.ok) {
-      throw new Error(`${spec.shortLabel} webhook rejected payload (HTTP ${res.status}).`);
-    }
-    return {
-      ok: true,
-      message: `Dispatched to ${spec.shortLabel} webhook (HTTP ${res.status}).`,
-      dispatchedAt: Date.now(),
-    };
-  }
-
-  // 2. Direct Server API Token Dispatch for X Posts API v2 / Facebook Page Feed
-  if (data.platform === "x" && process.env.X_BEARER_TOKEN?.trim()) {
-    const tweetText = `${data.caption}`.slice(0, 280);
-    const res = await fetch("https://api.x.com/2/tweets", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${process.env.X_BEARER_TOKEN.trim()}`,
-      },
-      body: JSON.stringify({ text: tweetText }),
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!res.ok) {
-      throw new Error(`X API responded HTTP ${res.status}. Verify tweet.write OAuth scope.`);
-    }
-    return {
-      ok: true,
-      message: "Published post directly via X Posts API v2.",
-      dispatchedAt: Date.now(),
-    };
-  }
-
-  if (data.platform === "facebook" && process.env.META_PAGE_ACCESS_TOKEN?.trim() && data.channelId.trim()) {
-    const pageId = encodeURIComponent(data.channelId.trim());
-    const res = await fetch(`https://graph.facebook.com/v20.0/${pageId}/feed`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${process.env.META_PAGE_ACCESS_TOKEN.trim()}`,
-      },
-      body: JSON.stringify({ message: `${data.title}\n\n${data.caption}` }),
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!res.ok) {
-      throw new Error(`Meta Graph API responded HTTP ${res.status}. Verify Page ID and pages_manage_posts token.`);
-    }
-    return {
-      ok: true,
-      message: "Published broadcast update to Facebook Page via Graph API.",
-      dispatchedAt: Date.now(),
-    };
-  }
-
-  // 3. Check if token exists for heavy binary upload platforms (TikTok/YouTube/IG require multipart upload via client bundle/webhook)
-  const envReady = readSocialEnvReadiness()[data.platform];
-  if (envReady) {
-    return {
-      ok: true,
-      message: `${spec.shortLabel} API token verified (${spec.envVarName}). Binary upload manifest staged for posting.`,
-      dispatchedAt: Date.now(),
-    };
-  }
-
-  throw new Error(
-    `${spec.shortLabel} has no active webhook URL or ${spec.envVarName} configured. Set up API credentials in Social Profiles or download the Publishing Bundle.`,
-  );
 }

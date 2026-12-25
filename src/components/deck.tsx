@@ -511,6 +511,13 @@ export function Deck() {
 
   // Recording Scheduler State (Settings Tab)
   const [scheduleEnabled, setScheduleEnabled] = useState(false);
+  const captureAuthorizedStation = useRef<string | null>(null);
+  function confirmCaptureRights(stationKey: string) {
+    if (captureAuthorizedStation.current === stationKey) return true;
+    if (!window.confirm("Only record sources you own or have permission to record and publish. Confirm permission for this source?")) return false;
+    captureAuthorizedStation.current = stationKey;
+    return true;
+  }
   const [scheduleStart, setScheduleStart] = useState("20:00");
   const [scheduleStop, setScheduleStop] = useState("21:00");
   const [scheduleFormat, setScheduleFormat] = useState<"audio" | "video">("audio");
@@ -1721,6 +1728,7 @@ export function Deck() {
     if (soundFx) playCyberSfx("arm");
 
     const current = stationRef.current;
+    if (!confirmCaptureRights(current.streamUrl)) { setError("Recording held: permission not confirmed."); return; }
     const chosenLimit = LIMITS.find((item) => item.id === limitId) ?? LIMITS[0];
     let file: Awaited<ReturnType<typeof pickSaveFile>> | null = null;
 
@@ -1854,6 +1862,7 @@ export function Deck() {
     if (soundFx) playCyberSfx("arm");
 
     const current = stationRef.current;
+    if (!confirmCaptureRights(current.streamUrl)) { setError("Recording held: permission not confirmed."); return; }
     const chosenLimit = LIMITS.find((item) => item.id === limitId) ?? LIMITS[0];
 
     if (saveDirect && autoSplitTracksRef.current && !driveDirHandleRef.current && canPickDirectory()) {
@@ -2598,6 +2607,16 @@ export function Deck() {
       const win = computeNextScheduleWindow(scheduleStart, scheduleStop, now);
 
       if (!recordingRef.current && !armingRef.current && win.inWindow && lastTriggeredStartRef.current !== win.startMs) {
+        if (captureAuthorizedStation.current !== stationRef.current.streamUrl) {
+          setScheduleEnabled(false);
+          setError("Schedule paused because the feed changed; confirm permission again.");
+          return;
+        }
+        if (pending && !pending.kept && !pending.downloaded) {
+          setScheduleEnabled(false);
+          setError("Save the previous recording before the next scheduled run. Use Production Queue for automatic capture and hold.");
+          return;
+        }
         if (scheduleFormat === "video" && activeTab !== "deck") {
           setActiveTab("deck");
           return;
@@ -2625,7 +2644,7 @@ export function Deck() {
     checkSchedule();
     const id = window.setInterval(checkSchedule, 1000);
     return () => window.clearInterval(id);
-  }, [scheduleEnabled, scheduleStart, scheduleStop, scheduleFormat, activeTab]);
+  }, [scheduleEnabled, scheduleStart, scheduleStop, scheduleFormat, activeTab, pending]);
 
   function addCustomStation() {
     if (!customName.trim() || !customUrl.trim()) return;
@@ -2954,6 +2973,15 @@ export function Deck() {
                 <span className="ml-0.5 text-[10px] opacity-80 tabular-nums">({takes.length})</span>
               )}
             </button>
+            <a
+              href="http://127.0.0.1:8787/"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Open the local Production Worker (start it first)"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-[2px] font-bold tracking-wider whitespace-nowrap text-muted hover:text-white"
+            >
+              <span>PRODUCTION QUEUE</span>
+            </a>
             <button
               type="button"
               onClick={() => {
@@ -3473,6 +3501,7 @@ export function Deck() {
                 type="button"
                 onClick={() => {
                   const next = !scheduleEnabled;
+                  if (next && !confirmCaptureRights(stationRef.current.streamUrl)) return;
                   setScheduleEnabled(next);
                   if (next) {
                     lastTriggeredStartRef.current = null;
