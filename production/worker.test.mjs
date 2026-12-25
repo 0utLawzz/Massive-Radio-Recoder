@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
@@ -24,7 +24,7 @@ test('authorized capture, timed queue, manual stop, render, metadata, hold and r
     for(let k=0;k<100;k++){try{const r=await fetch(base);const html=await r.text();csrf=html.match(/const csrf='([a-f0-9]+)'/)[1];return}catch{await wait(100)}}
     throw Error(text||'Worker did not start');
   }
-  async function stop(){if(proc&&!proc.killed){proc.kill();await once(proc,'exit')}}
+  async function stop(){if(proc&&proc.exitCode===null&&proc.signalCode===null){const exited=once(proc,'exit');proc.kill();await exited}}
   const fetchJob=async id=>(await (await fetch(base+'/api/jobs')).json()).jobs.find(x=>x.id===id);
   async function post(path,body,token=csrf){const r=await fetch(base+path,{method:'POST',headers:{'content-type':'application/json','x-outlawz-token':token},body:JSON.stringify(body)});return {status:r.status,body:await r.json()}}
   const input={source,duration:2,title:'Authorized test',artist:'Test author',station:'Local owned source',description:'No music',tags:'QA, Local',authorized:true};
@@ -117,7 +117,7 @@ test('private YouTube upload sends actual MP4 bytes and records provider-confirm
   `);
   const portServer=createServer();portServer.listen(0,'127.0.0.1');await once(portServer,'listening');const port=portServer.address().port;await new Promise(r=>portServer.close(r));
   const base='http://127.0.0.1:'+port;
-  const proc=spawn(process.execPath,['--import',mock,join(here,'worker.mjs')],{env:{...process.env,OUTLAWZ_PORT:String(port),OUTLAWZ_OUTPUT:join(root,'output'),YOUTUBE_ACCESS_TOKEN:'mock-token',OUTLAWZ_OPEN:'0'},stdio:['ignore','pipe','pipe']});
+  const proc=spawn(process.execPath,['--import',pathToFileURL(mock).href,join(here,'worker.mjs')],{env:{...process.env,OUTLAWZ_PORT:String(port),OUTLAWZ_OUTPUT:join(root,'output'),YOUTUBE_ACCESS_TOKEN:'mock-token',OUTLAWZ_OPEN:'0'},stdio:['ignore','pipe','pipe']});
   let csrf;let logs='';proc.stderr.on('data',d=>logs+=d);
   try{
     for(let i=0;i<100;i++){try{csrf=(await(await fetch(base)).text()).match(/const csrf='([a-f0-9]+)'/)[1];break}catch{await wait(100)}}
@@ -126,5 +126,5 @@ test('private YouTube upload sends actual MP4 bytes and records provider-confirm
     assert.equal(r.status,201);const id=(await r.json()).id;let j;
     for(let i=0;i<180;i++){j=(await(await fetch(base+'/api/jobs')).json()).jobs.find(x=>x.id===id);if(['uploaded','upload-review','failed'].includes(j.status))break;await wait(200)}
     assert.equal(j.status,'uploaded',j.error||logs);assert.equal(j.youtubeId,'mock-video-id');assert.equal(j.youtubePrivacy,'private');assert.equal(j.thumbWarning,null);
-  }finally{proc.kill();await once(proc,'exit');await rm(root,{recursive:true,force:true})}
+  }finally{if(proc.exitCode===null&&proc.signalCode===null){const exited=once(proc,'exit');proc.kill();await exited}await rm(root,{recursive:true,force:true})}
 });
