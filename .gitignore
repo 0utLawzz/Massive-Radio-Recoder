@@ -11,3 +11,6 @@ artifacts/
 !.env.example
 *.log
 .DS_Store
+
+# Production worker capture files, rendered videos and metadata
+/radio-output/

@@ -36,7 +36,6 @@ import {
   type SocialProfile,
 } from "@/lib/social-publish";
 import {
-  dispatchSocialPost,
   getSocialEnvReadiness,
   testSocialProfile,
 } from "@/lib/social-publish.fn";
@@ -204,7 +203,7 @@ export function SocialStudio({
   const [postCaption, setPostCaption] = useState("");
   const [extraTagInput, setExtraTagInput] = useState("");
   const [customHashtags, setCustomHashtags] = useState<string[]>([]);
-  const [visibility, setVisibility] = useState<"public" | "unlisted" | "private">("public");
+  const [visibility, setVisibility] = useState<"public" | "unlisted" | "private">("private");
   const [scheduleInput, setScheduleInput] = useState("");
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -243,7 +242,7 @@ export function SocialStudio({
     setPostTitle(compiled.title);
     setPostCaption(compiled.caption);
     setCustomHashtags(compiled.tags);
-    setVisibility(tpl.visibility);
+    setVisibility("private");
   };
 
   useEffect(() => {
@@ -254,81 +253,23 @@ export function SocialStudio({
   // Background Queue Auto-Runner (checks every 15s for due scheduled posts)
   const queueRef = useRef(queue);
   queueRef.current = queue;
-  const profilesRef = useRef(profiles);
-  profilesRef.current = profiles;
   const takesRef = useRef(takes);
   takesRef.current = takes;
 
+  // The browser vault stores local blobs. A JSON manifest is not a media upload.
+  // Real MP4 recording/rendering/upload is handled by the local Production Worker.
   const executeQueuedPost = async (item: ScheduledPost) => {
-    setQueue((prev) =>
-      prev.map((q) => (q.id === item.id ? { ...q, status: "publishing", updatedAt: Date.now() } : q)),
-    );
-
-    const targets = profilesRef.current.filter((p) => item.profileIds.includes(p.id));
-    if (targets.length === 0) {
-      setQueue((prev) =>
-        prev.map((q) =>
-          q.id === item.id
-            ? { ...q, status: "failed", resultLog: "No active social profiles selected.", updatedAt: Date.now() }
-            : q,
-        ),
-      );
-      return;
-    }
-
-    const postTakes = takesRef.current
-      .filter((t) => item.takeIds.includes(t.id))
-      .map((t) => ({
-        id: t.id,
-        title: t.trackTitle || t.stationName,
-        artist: t.artist || "Massive Radio Stream",
-        stationName: t.stationName,
-        mediaType: (t.mediaType === "video" ? "video" : "audio") as "audio" | "video",
-        durationMs: Math.max(0, t.endedAt - t.startedAt),
-        bytes: t.bytes,
-        bpm: t.bpm ?? null,
-        tracks: t.tracks,
-      }));
-
-    const logs: string[] = [];
-    let anySuccess = false;
-    let anyFailure = false;
-
-    for (const prof of targets) {
-      try {
-        const res = await dispatchSocialPost({
-          data: {
-            profileId: prof.id,
-            platform: prof.platform,
-            accountName: prof.accountName,
-            authMode: prof.authMode,
-            webhookUrl: prof.webhookUrl,
-            channelId: prof.channelId,
-            title: item.title,
-            caption: item.caption,
-            tags: item.tags,
-            visibility: item.visibility,
-            scheduledAt: item.scheduledAt,
-            takes: postTakes,
-          },
-        });
-        anySuccess = true;
-        logs.push(`${prof.accountName}: ${res.message}`);
-      } catch (err) {
-        anyFailure = true;
-        logs.push(`${prof.accountName}: ${err instanceof Error ? err.message : "Dispatch failed"}`);
-      }
-    }
-
-    const finalStatus = anySuccess && !anyFailure ? "published" : anySuccess ? "published" : "failed";
-    setQueue((prev) =>
-      prev.map((q) =>
-        q.id === item.id
-          ? { ...q, status: finalStatus, resultLog: logs.join(" | "), updatedAt: Date.now() }
-          : q,
-      ),
-    );
-    onLog?.(`SOCIAL_DISPATCH_${finalStatus.toUpperCase()}: ${item.title} (${logs[0] ?? ""})`);
+    const recordings = takesRef.current.filter((t) => item.takeIds.includes(t.id));
+    const valid = recordings.length === item.takeIds.length && recordings.length > 0;
+    setQueue((prev) => prev.map((q) => q.id === item.id ? {
+      ...q,
+      status: valid ? "exported" : "failed",
+      resultLog: valid
+        ? "Metadata ready locally; no media was posted. Download the video from Vault and open the Production Worker for verified upload."
+        : "Recording missing from local Vault; nothing was posted.",
+      updatedAt: Date.now(),
+    } : q));
+    onLog?.(valid ? `SOCIAL_METADATA_READY: ${item.title}` : `SOCIAL_MISSING_MEDIA: ${item.title}`);
   };
 
   useEffect(() => {
@@ -504,7 +445,7 @@ export function SocialStudio({
       setPublishingNow(true);
       await executeQueuedPost(post);
       setPublishingNow(false);
-      setStatusNotice("Social publish dispatched. Check Queue Log below for per-channel status.");
+      setStatusNotice("Metadata prepared locally. No media was posted. Use the Production Worker for real video uploads.");
     } else {
       setStatusNotice(
         `Scheduled "${post.title}" for ${new Date(scheduledMs).toLocaleString()} across ${selectedProfileIds.length} profile(s).`,
@@ -535,7 +476,7 @@ export function SocialStudio({
       new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" }),
       `outlawz-social-bundle-${Date.now()}.json`,
     );
-    setStatusNotice("Exported complete social publish package (.json with captions, tags & track metadata).");
+    setStatusNotice("Exported metadata JSON. The media file remains in the Vault; use the Production Worker to render and upload.");
   }
 
   // Compute strict platform character budget based on selected profiles
@@ -1012,7 +953,12 @@ export function SocialStudio({
             </div>
           </div>
 
-          {/* Publish / Schedule / Export Actions */}
+          <div className="rounded border border-amber-500/30 bg-amber-950/20 p-3 text-xs text-amber-200">
+            <p>Actual MP4 uploads run through the local Production Worker. This tab only prepares captions and metadata.</p>
+            <a className="underline" href="http://127.0.0.1:8787/" target="_blank" rel="noopener noreferrer">Open Production Worker</a>
+            <span> (start it from the repository first).</span>
+          </div>
+          {/* Metadata preparation / schedule / export actions */}
           <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#334155] font-tech text-xs">
             <button
               type="button"
@@ -1021,7 +967,7 @@ export function SocialStudio({
               className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[3px] font-bold text-black ${accentBg} hover:opacity-90 disabled:opacity-50`}
             >
               <Send className="h-3.5 w-3.5" />
-              <span>{publishingNow ? "DISPATCHING..." : "PUBLISH NOW"}</span>
+              <span>{publishingNow ? "PREPARING..." : "PREPARE NOW"}</span>
             </button>
             <button
               type="button"
@@ -1029,7 +975,7 @@ export function SocialStudio({
               className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[3px] border border-emerald-500/50 bg-emerald-950/30 text-emerald-300 font-bold hover:bg-emerald-900/40"
             >
               <CalendarClock className="h-3.5 w-3.5" />
-              <span>SCHEDULE POST</span>
+              <span>SCHEDULE PREP</span>
             </button>
             <button
               type="button"
@@ -1048,7 +994,7 @@ export function SocialStudio({
               className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-[3px] border border-[#334155] bg-[#090b0e] text-slate-200 hover:text-white"
             >
               <Download className="h-3.5 w-3.5" />
-              <span>EXPORT BUNDLE</span>
+              <span>EXPORT METADATA</span>
             </button>
           </div>
         </section>
@@ -1238,7 +1184,7 @@ export function SocialStudio({
             <div className="max-h-48 overflow-y-auto space-y-1.5">
               {queue.length === 0 ? (
                 <p className="text-[11px] text-muted bg-[#090b0e] border border-[#334155] rounded-[3px] p-2.5">
-                  Queue is empty. Schedule a post or click PUBLISH NOW to dispatch.
+                  Queue is empty. Prepare metadata now or schedule preparation. No media is posted from this tab.
                 </p>
               ) : (
                 queue.map((item) => (
@@ -1250,7 +1196,7 @@ export function SocialStudio({
                       <span className="text-white font-bold text-[11px] truncate">{item.title}</span>
                       <span
                         className={`inline-flex items-center gap-1 text-[10px] font-bold uppercase shrink-0 ${
-                          item.status === "published"
+                          item.status === "exported"
                             ? "text-emerald-400"
                             : item.status === "failed"
                             ? "text-red-400"
@@ -1259,14 +1205,14 @@ export function SocialStudio({
                             : accentText
                         }`}
                       >
-                        {item.status === "published" ? (
+                        {item.status === "exported" ? (
                           <CheckCircle2 className="h-3 w-3" />
                         ) : item.status === "failed" ? (
                           <XCircle className="h-3 w-3" />
                         ) : (
                           <RefreshCw className={`h-3 w-3 ${item.status === "publishing" ? "animate-spin" : ""}`} />
                         )}
-                        <span>{item.status}</span>
+                        <span>{item.status === "exported" ? "READY / NOT POSTED" : item.status === "published" ? "LEGACY / UNVERIFIED" : item.status}</span>
                       </span>
                     </div>
                     <p className="text-[10px] text-slate-400 tabular-nums">
