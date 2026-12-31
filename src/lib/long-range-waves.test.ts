@@ -177,4 +177,3 @@ describe("radio capture composition integration", () => {
     assert.deepEqual(wave(), [], "disabled setting clears old rings before the next recording");
   });
 });
-
