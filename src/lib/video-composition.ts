@@ -1,4 +1,12 @@
 import * as d3 from "d3";
+import {
+  createLongRangeWaveState,
+  DEFAULT_WAVE_DECAY_SECONDS,
+  DEFAULT_WAVE_REACH,
+  drawLongRangeWaves,
+  type LongRangeWaveState,
+  updateLongRangeWaves,
+} from "./long-range-waves.ts";
 
 /**
  * 1920x1080 Full HD (16:9) Video Composition Engine for YouTube / Video Capture.
@@ -41,6 +49,9 @@ export type SpectrumConfig = {
     high: boolean; // Layer 3: Highs Hi-Hat Shimmer
   };
   discoEnv: boolean;
+  longRangeWaves?: boolean;
+  waveReach?: number; // fraction of the way from the disc toward the frame edge
+  waveDecaySeconds?: number;
 };
 
 export const DEFAULT_SPECTRUM_CONFIG: SpectrumConfig = {
@@ -53,6 +64,9 @@ export const DEFAULT_SPECTRUM_CONFIG: SpectrumConfig = {
     high: true,
   },
   discoEnv: true,
+  longRangeWaves: false,
+  waveReach: DEFAULT_WAVE_REACH,
+  waveDecaySeconds: DEFAULT_WAVE_DECAY_SECONDS,
 };
 
 export type CompositionTheme = {
@@ -262,6 +276,8 @@ export type RenderCompositionOptions = {
   midLevel: number;
   trebleLevel: number;
   kickPulse?: number;
+  beatHit?: boolean; // detector's real onset, not the decaying kick envelope
+  frameTimeMs?: number;
   bpm?: number | null;
   beatPhase?: number;
   bpmConfidence?: number;
@@ -272,6 +288,10 @@ export type RenderCompositionOptions = {
  * Module-level so the buffer persists across render frames.
  */
 const _barSmooth: Map<string, number[]> = new Map();
+
+// Camera/recorder share this exact canvas. Keep wave history scoped to each
+// actual context, so another canvas or a remounted deck cannot inherit pulses.
+const waveHistory = new WeakMap<CanvasRenderingContext2D, LongRangeWaveState>();
 
 function getBarSmooth(key: string, count: number): number[] {
   if (!_barSmooth.has(key) || _barSmooth.get(key)!.length !== count) {
@@ -580,6 +600,8 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
     midLevel,
     trebleLevel,
     kickPulse = 0,
+    beatHit = false,
+    frameTimeMs,
     bpm = null,
     beatPhase = 0,
     bpmConfidence = 0,
@@ -883,6 +905,34 @@ export function renderVideoComposition(opts: RenderCompositionOptions) {
   const kickScale = isLive
     ? 1 + beat1Kick * 0.095 + beatGroove * 0.024 + bassLevel * 0.032
     : 1 + 0.018 * Math.pow(Math.max(0, Math.cos(livePhase * Math.PI * 2)), 2);
+
+  // Full-stage wave travels in absolute canvas coordinates. Paint before the
+  // vinyl/HUD so that cover art, text and the existing effects stay legible.
+  if (specCfg.longRangeWaves && visualizerEnabled && specCfg.layerBeats.bass && isLive) {
+    let history = waveHistory.get(ctx);
+    if (!history) {
+      history = createLongRangeWaveState();
+      waveHistory.set(ctx, history);
+    }
+    const rings = updateLongRangeWaves(history, {
+      enabled: true,
+      nowMs: frameTimeMs ?? nowMs,
+      isBeat: beatHit,
+      intensity: kickPulse,
+      width,
+      height,
+      centerX: vinylCx,
+      centerY: vinylCy,
+      startRadius: vinylRadius + 30,
+      reach: specCfg.waveReach,
+      decaySeconds: specCfg.waveDecaySeconds,
+    });
+    drawLongRangeWaves(ctx, rings, vinylCx, vinylCy, lightsOn ? presetAccent : palette.primary);
+  } else {
+    // A pause, hidden/static visualizer, disabled kick layer or effect clears
+    // pending rings rather than leaking a previous recording into the next.
+    waveHistory.delete(ctx);
+  }
 
   ctx.save();
   ctx.translate(vinylCx, vinylCy);
