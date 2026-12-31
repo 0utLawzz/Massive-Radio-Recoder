@@ -66,6 +66,11 @@ import { getLiveStreamMetadata, getTrackArtworkDataUrl } from "@/lib/metadata.fn
 import type { LiveMetadataResponse } from "@/lib/metadata.server";
 import { embedMp3Metadata, renderArtworkThumbnailDataUrl } from "@/lib/id3";
 import {
+  clampWaveSetting,
+  DEFAULT_WAVE_DECAY_SECONDS,
+  DEFAULT_WAVE_REACH,
+} from "@/lib/long-range-waves";
+import {
   DEFAULT_LIGHTING_CONFIG,
   DEFAULT_SPECTRUM_CONFIG,
   LIGHTING_PRESET_INFO,
@@ -742,6 +747,11 @@ export function Deck() {
             high: pSpec.layerBeats?.high ?? prev.layerBeats.high,
           },
           discoEnv: typeof pSpec.discoEnv === "boolean" ? pSpec.discoEnv : prev.discoEnv,
+          longRangeWaves: typeof pSpec.longRangeWaves === "boolean" ? pSpec.longRangeWaves : false,
+          waveReach: clampWaveSetting(pSpec.waveReach, DEFAULT_WAVE_REACH, 0.35, 1),
+          waveDecaySeconds: clampWaveSetting(
+            pSpec.waveDecaySeconds, DEFAULT_WAVE_DECAY_SECONDS, 0.8, 3,
+          ),
         }));
       }
     } catch {
@@ -1501,6 +1511,7 @@ export function Deck() {
       let curMid = 0.2;
       let curTreble = 0.2;
       let curKickPulse = 0;
+      let curBeatHit = false;
       let curBpm: number | null = null;
       let curBpmConf = 0;
       let curBeatPhase = 0;
@@ -1512,6 +1523,7 @@ export function Deck() {
 
         const bpmState = bpmDetectorRef.current.update(freqBins, timeNow, dt);
         curKickPulse = bpmState.beatPulse;
+        curBeatHit = bpmState.isBeat;
         curBpm = bpmState.bpm;
         curBpmConf = bpmState.confidence;
         curBeatPhase = bpmState.beatPhase;
@@ -1615,6 +1627,8 @@ export function Deck() {
         midLevel: curMid,
         trebleLevel: curTreble,
         kickPulse: curKickPulse,
+        beatHit: curBeatHit,
+        frameTimeMs: timeNow,
         bpm: curBpm,
         beatPhase: curBeatPhase,
         bpmConfidence: curBpmConf,
@@ -4487,6 +4501,81 @@ export function Deck() {
                           </span>
                         </label>
                       </div>
+                    </div>
+
+                    <div
+                      aria-label="Long-range beat waves"
+                      className="px-2.5 py-1.5 flex flex-wrap items-center gap-2 border-t border-white/5 min-w-0"
+                      suppressHydrationWarning
+                    >
+                      <button
+                        type="button"
+                        aria-label="Long-range beat waves"
+                        aria-pressed={Boolean(spectrumConfig.longRangeWaves)}
+                        onClick={() =>
+                          setSpectrumConfig((prev) => ({
+                            ...prev,
+                            longRangeWaves: !prev.longRangeWaves,
+                          }))
+                        }
+                        className={`px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap ${
+                          spectrumConfig.longRangeWaves
+                            ? themeClasses.badgeBg
+                            : "border-[#334155] bg-[#0c0f14] text-muted hover:text-white"
+                        }`}
+                        suppressHydrationWarning
+                      >
+                        LONG-RANGE WAVES: {spectrumConfig.longRangeWaves ? "ON" : "OFF"}
+                      </button>
+                      <label className="flex items-center gap-1.5 text-muted shrink-0">
+                        <span>REACH</span>
+                        <input
+                          type="range"
+                          min="0.35"
+                          max="1"
+                          step="0.05"
+                          value={spectrumConfig.waveReach ?? DEFAULT_WAVE_REACH}
+                          onChange={(e) =>
+                            setSpectrumConfig((prev) => ({
+                              ...prev,
+                              waveReach: clampWaveSetting(parseFloat(e.target.value), DEFAULT_WAVE_REACH, 0.35, 1),
+                            }))
+                          }
+                          disabled={!spectrumConfig.longRangeWaves}
+                          className={`h-1 w-16 cursor-pointer disabled:opacity-40 ${themeClasses.sliderClass}`}
+                          style={{ accentColor: themeClasses.hex }}
+                          aria-label="Long-range wave reach"
+                          suppressHydrationWarning
+                        />
+                        <span className="text-white tabular-nums w-9 text-right">
+                          {Math.round((spectrumConfig.waveReach ?? DEFAULT_WAVE_REACH) * 100)}%
+                        </span>
+                      </label>
+                      <label className="flex items-center gap-1.5 text-muted shrink-0">
+                        <span>DECAY</span>
+                        <input
+                          type="range"
+                          min="0.8"
+                          max="3"
+                          step="0.1"
+                          value={spectrumConfig.waveDecaySeconds ?? DEFAULT_WAVE_DECAY_SECONDS}
+                          onChange={(e) =>
+                            setSpectrumConfig((prev) => ({
+                              ...prev,
+                              waveDecaySeconds: clampWaveSetting(parseFloat(e.target.value), DEFAULT_WAVE_DECAY_SECONDS, 0.8, 3),
+                            }))
+                          }
+                          disabled={!spectrumConfig.longRangeWaves}
+                          className={`h-1 w-16 cursor-pointer disabled:opacity-40 ${themeClasses.sliderClass}`}
+                          style={{ accentColor: themeClasses.hex }}
+                          aria-label="Long-range wave decay"
+                          suppressHydrationWarning
+                        />
+                        <span className="text-white tabular-nums w-9 text-right">
+                          {(spectrumConfig.waveDecaySeconds ?? DEFAULT_WAVE_DECAY_SECONDS).toFixed(1)}s
+                        </span>
+                      </label>
+                      <span className="text-slate-500 text-[10px]">Follows L1 KICK while DYNAMIC.</span>
                     </div>
                   </div>
                 )}
